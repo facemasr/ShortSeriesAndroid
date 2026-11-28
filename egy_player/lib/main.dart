@@ -32,7 +32,7 @@ Future<void> main() async {
     valueListenable: playerLocale,
     builder: (context, locale, _) => MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'EGY Player',
+      title: 'EasyPlayer',
       locale: locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -663,12 +663,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
     Text(label,style:const TextStyle(fontSize:10,shadows:[Shadow(color:Colors.black,blurRadius:6)])),
   ]));
   @override Widget build(BuildContext context)=>siteTarget!=null?siteScreen():Directionality(textDirection:ar?TextDirection.rtl:TextDirection.ltr,child:PopScope(canPop:!full,onPopInvokedWithResult:(didPop,_) {if(!didPop&&full)unawaited(toggleFull());},child:Scaffold(
-    appBar:full?null:AppBar(title:Row(children:[Image.asset('assets/brand/logo-full.png',height:30,width:95,fit:BoxFit.contain),const SizedBox(width:8),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis))]),actions:[
+    appBar:full?null:AppBar(title:Row(children:[const Icon(Icons.play_circle_fill, color: red, size: 32),const SizedBox(width:8),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis))]),actions:[
       IconButton(tooltip:t('اللغة','Language'),icon:const Icon(Icons.translate),onPressed:chooseLanguage),
       if(ads.privacyRequired)IconButton(tooltip:t('خصوصية الإعلانات','Ad privacy'),icon:const Icon(Icons.privacy_tip_outlined),onPressed:ads.privacyOptions),
     ]),
     body:full?(reelActive?reelsSurface():surface()):SafeArea(child:ListView(children:[
-      AspectRatio(aspectRatio:video?.value.isInitialized==true ? video!.value.aspectRatio.clamp(0.5,2.4).toDouble() : 16/9,child:surface()),
+      if(target==null&&externalMedia==null&&!busy) Container(
+        margin: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(28),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(colors:[Color(0xff381017),Color(0xff141418)],begin:Alignment.topLeft,end:Alignment.bottomRight),
+          border: Border.all(color:const Color(0xff44252b))),
+        child: Column(children:[
+          const Icon(Icons.play_circle_fill,color:red,size:76),
+          const SizedBox(height:16),
+          const Text('EasyPlayer',style:TextStyle(fontSize:32,fontWeight:FontWeight.w800,letterSpacing:1)),
+          const SizedBox(height:8),
+          Text(t('مشغل EGYSHOW المستقل','Your independent EGYSHOW player'),textAlign:TextAlign.center,style:const TextStyle(color:Colors.white70)),
+        ]),
+      ) else Padding(padding:const EdgeInsets.all(12),child:ClipRRect(borderRadius:BorderRadius.circular(16),child:AspectRatio(aspectRatio:video?.value.isInitialized==true ? video!.value.aspectRatio.clamp(0.5,2.4).toDouble() : 16/9,child:surface()))),
       if(target==null) Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(target==null&&externalMedia==null)Text(t('مشغل الفيديو الخاص بك','Your video player'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
         if(target==null&&externalMedia==null)Padding(padding:const EdgeInsets.only(top:8,bottom:16),child:Text(t('شغّل الفيديوهات من هاتفك أو عبر رابط مباشر.','Play videos from your phone or a direct link.'))),

@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       EG_STRONG_API_BASE: ${{ vars.EG_STRONG_API_BASE }}
     steps:
@@ -21,6 +21,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Prepare Android wrapper
         run: |
           flutter create --platforms=android --org com.egyshow --project-name egstrong "$RUNNER_TEMP/egstrong"
@@ -41,7 +46,26 @@ jobs:
       - name: Build debug APK
         run: |
           cd "$RUNNER_TEMP/egstrong"
-          flutter build apk --debug --dart-define="EG_STRONG_API_BASE=$EG_STRONG_API_BASE"
+          set -o pipefail
+          for attempt in 1 2 3 4; do
+            if flutter build apk --debug --dart-define="EG_STRONG_API_BASE=$EG_STRONG_API_BASE" 2>&1 | tee "$RUNNER_TEMP/eg-strong-build.log"; then
+              exit 0
+            fi
+            if ! grep -Eqi '429|Too Many Requests|error while downloading artifacts|Read timed out|Connection reset|502 Bad Gateway|503 Service Unavailable|504 Gateway' "$RUNNER_TEMP/eg-strong-build.log"; then
+              echo "::error::Non-transient build failure"
+              exit 1
+            fi
+            if [ "$attempt" -eq 4 ]; then exit 1; fi
+            delay=$((60 * 2 ** (attempt - 1)))
+            echo "::warning::Transient dependency download failure; retry in $delay seconds"
+            sleep "$delay"
+          done
+      - name: Verify APK
+        run: |
+          apk="$RUNNER_TEMP/egstrong/build/app/outputs/flutter-apk/app-debug.apk"
+          test -s "$apk"
+          unzip -tq "$apk"
+          sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: EG-Strong-debug

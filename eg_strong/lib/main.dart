@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 
-const base = String.fromEnvironment('EG_STRONG_API_BASE', defaultValue: '');
+const configuredBase = String.fromEnvironment('EG_STRONG_API_BASE');
+const base = configuredBase == '' ? 'https://deft.yacinelive.com/api/' : configuredBase;
 const player = MethodChannel('com.egyshow.egstrong/player');
 typedef Json = Map<String,dynamic>;
 
@@ -47,12 +48,17 @@ class CatalogApi {
     return v.whereType<Map>().map((m)=>Map<String,dynamic>.from(m)).toList();
   }
   Future<List<Json>> categories() async=>rows(await get('categories'),'categories');
+  Future<List<Json>> children(String id) async=>rows(await get('categories/${Uri.encodeComponent(id)}'),'categories');
   Future<List<Json>> events() async=>rows(await get('events'),'events');
   Future<List<Json>> channels(String id) async=>rows(await get('categories/${Uri.encodeComponent(id)}/channels'),'channels');
   Future<dynamic> details(String type,String id) =>get('$type/${Uri.encodeComponent(id)}');
 }
 
-String titleOf(Json row)=> (row['name']??row['title']??row['channel_name']??row['event_name']??'—').toString();
+String titleOf(Json row) {
+  final a=row['team_1'],b=row['team_2'];
+  if(a is Map && b is Map) return '${a['name']??'—'} vs ${b['name']??'—'}';
+  return (row['name']??row['title']??row['channel_name']??row['event_name']??'—').toString();
+}
 String idOf(Json row)=>(row['id']??row['category_id']??row['channel_id']??row['event_id']??'').toString();
 
 List<Uri> sources(dynamic payload) {
@@ -62,6 +68,8 @@ List<Uri> sources(dynamic payload) {
     if(node is List){for(final entry in node) {visit(entry,depth+1);}return;}
     if(node is String){final url=streamUrl(node);if(url!=null)result.add(url);return;}
     if(node is Map) {
+      // Direct media only. Protected streams require an authorized playback integration.
+      if(node['drm']!=null || (node['headers'] is Map && (node['headers'] as Map).isNotEmpty) || (node['user_agent'] is String && (node['user_agent'] as String).isNotEmpty)) return;
       for(final key in ['stream_url','playback_url','video_url','hls_url','dash_url','url','sources','streams','links','data','channel','event']){
         if(node.containsKey(key))visit(node[key],depth+1);
       }
@@ -93,6 +101,8 @@ class _CatalogPageState extends State<CatalogPage>{
   bool busy=false;
   String? error;
   String mode='categories',query='',heading='';
+  String? activeId;
+  final history=<({String mode,String? id,String label})>[];
   int generation=0;
   final search=TextEditingController();
   bool get ar=>Localizations.localeOf(context).languageCode=='ar';
@@ -102,16 +112,20 @@ class _CatalogPageState extends State<CatalogPage>{
   Future<void> load(String next,{String? id,String label=''}) async {
     if(api==null)return;
     final current=++generation;
-    setState((){busy=true;error=null;entries=[];mode=next;heading=label;query='';search.clear();});
+    setState((){busy=true;error=null;entries=[];mode=next;activeId=id;heading=label;query='';search.clear();});
     try{
-      final data=next=='events'?await api!.events():next=='channels'?await api!.channels(id!):await api!.categories();
+      final data=next=='events'?await api!.events():next=='channels'?await api!.channels(id!):next=='children'?await api!.children(id!):await api!.categories();
       if(mounted&&current==generation)setState(()=>entries=data);
     }catch(e){if(mounted&&current==generation)setState(()=>error=e.toString());}
     finally{if(mounted&&current==generation)setState(()=>busy=false);}
   }
   Future<void> open(Json row) async {
     final id=idOf(row); if(id.isEmpty)return;
-    if(mode=='categories'){await load('channels',id:id,label:titleOf(row));return;}
+    if(mode=='categories'||mode=='children'){
+      history.add((mode:mode,id:activeId,label:heading));
+      final count=int.tryParse('${row['child_count']??0}')??0;
+      await load(count>0?'children':'channels',id:id,label:titleOf(row));return;
+    }
     if(busy)return;
     final current=++generation;
     setState(()=>busy=true);
@@ -128,21 +142,26 @@ class _CatalogPageState extends State<CatalogPage>{
     }catch(e){if(mounted&&current==generation)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
     finally{if(mounted&&current==generation)setState(()=>busy=false);}
   }
+  Future<void> goBack() async {
+    if(history.isEmpty){await load('categories');return;}
+    final previous=history.removeLast();
+    await load(previous.mode,id:previous.id,label:previous.label);
+  }
   @override Widget build(BuildContext context){
     final visible=entries.where((row)=>titleOf(row).toLowerCase().contains(query.toLowerCase())).toList();
     return Scaffold(
-      appBar:AppBar(title:const Text('EG Strong',style:TextStyle(fontWeight:FontWeight.w900)),leading:mode=='channels'?IconButton(onPressed:()=>load('categories'),icon:const Icon(Icons.arrow_back)):null),
+      appBar:AppBar(title:const Text('EG Strong',style:TextStyle(fontWeight:FontWeight.w900)),leading:history.isNotEmpty?IconButton(onPressed:busy?null:goBack,icon:const Icon(Icons.arrow_back)):null,actions:[IconButton(tooltip:tr('تحديث','Refresh'),onPressed:busy?null:()=>load(mode,id:activeId,label:heading),icon:const Icon(Icons.refresh))]),
       body:Column(children:[
         Padding(padding:const EdgeInsets.all(12),child:TextField(controller:search,onChanged:(v)=>setState(()=>query=v),decoration:InputDecoration(prefixIcon:const Icon(Icons.search),hintText:tr('ابحث في القائمة','Search this list'),border:const OutlineInputBorder()))),
         if(heading.isNotEmpty)Padding(padding:const EdgeInsets.all(8),child:Text(heading,style:Theme.of(context).textTheme.titleLarge)),
         if(busy)const LinearProgressIndicator(),
-        Expanded(child:error!=null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Text(error=='CONFIG'?tr('يلزم إعداد عنوان API مصرح به','Configure an authorized API endpoint'):error!,textAlign:TextAlign.center))):visible.isEmpty&&!busy?Center(child:Text(tr('لا توجد نتائج','No results'))):ListView.builder(itemCount:visible.length,itemBuilder:(ctx,i)=>Card(child:ListTile(
-          leading:Icon(mode=='categories'?Icons.folder_outlined:mode=='events'?Icons.sports_soccer:Icons.live_tv),
+        Expanded(child:error!=null?Center(child:Padding(padding:const EdgeInsets.all(24),child:Column(mainAxisSize:MainAxisSize.min,children:[Text(error=='CONFIG'?tr('عنوان API غير صالح','Invalid API endpoint'):tr('تعذر الاتصال أو قراءة بيانات الخادم','Could not connect or read API data'),textAlign:TextAlign.center),const SizedBox(height:8),Text(error!,textAlign:TextAlign.center),const SizedBox(height:16),FilledButton.icon(onPressed:busy?null:()=>load(mode,id:activeId,label:heading),icon:const Icon(Icons.refresh),label:Text(tr('إعادة المحاولة','Retry')))]))):visible.isEmpty&&!busy?Center(child:Text(tr('لا توجد نتائج','No results'))):ListView.builder(itemCount:visible.length,itemBuilder:(ctx,i)=>Card(child:ListTile(
+          leading:Icon((mode=='categories'||mode=='children')?Icons.folder_outlined:mode=='events'?Icons.sports_soccer:Icons.live_tv),
           title:Text(titleOf(visible[i])),trailing:const Icon(Icons.chevron_right),
           onTap:busy?null:()=>open(visible[i]),
         )))),
       ]),
-      bottomNavigationBar:NavigationBar(selectedIndex:mode=='events'?1:0,onDestinationSelected:(i)=>load(i==0?'categories':'events'),destinations:[
+      bottomNavigationBar:NavigationBar(selectedIndex:mode=='events'?1:0,onDestinationSelected:(i){history.clear();load(i==0?'categories':'events');},destinations:[
         NavigationDestination(icon:const Icon(Icons.live_tv),label:tr('القنوات','Channels')),
         NavigationDestination(icon:const Icon(Icons.sports_soccer),label:tr('المباريات','Events')),
       ]),

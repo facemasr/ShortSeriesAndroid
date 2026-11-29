@@ -1,0 +1,47 @@
+name: EG Strong debug build
+on:
+  push:
+    branches: [feature/eg-strong-catalog]
+    paths: ['eg_strong/**', '.github/workflows/eg-strong-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      EG_STRONG_API_BASE: ${{ vars.EG_STRONG_API_BASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Prepare Android wrapper
+        run: |
+          flutter create --platforms=android --org com.egyshow --project-name egstrong "$RUNNER_TEMP/egstrong"
+          cp eg_strong/pubspec.yaml "$RUNNER_TEMP/egstrong/"
+          cp eg_strong/lib/main.dart "$RUNNER_TEMP/egstrong/lib/main.dart"
+          cp eg_strong/android-template/MainActivity.kt "$RUNNER_TEMP/egstrong/android/app/src/main/kotlin/com/egyshow/egstrong/MainActivity.kt"
+          rm -rf "$RUNNER_TEMP/egstrong/test"
+          cp -r eg_strong/test "$RUNNER_TEMP/egstrong/test"
+          sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' "$RUNNER_TEMP/egstrong/android/app/src/main/AndroidManifest.xml"
+      - name: Analyze and test
+        run: |
+          cd "$RUNNER_TEMP/egstrong"
+          flutter pub get
+          flutter analyze
+          flutter test
+      - name: Build debug APK
+        run: |
+          cd "$RUNNER_TEMP/egstrong"
+          flutter build apk --debug --dart-define="EG_STRONG_API_BASE=$EG_STRONG_API_BASE"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EG-Strong-debug
+          path: ${{ runner.temp }}/egstrong/build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error

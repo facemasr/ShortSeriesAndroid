@@ -53,7 +53,9 @@ class PlayerAds extends ChangeNotifier {
           _openLoadedAt = DateTime.now();
           _tryShowOpen();
         },
-        onAdFailedToLoad: (_) {},
+        onAdFailedToLoad: (error) {
+          debugPrint('EGY Player AdMob app-open load failed: ${error.domain}/${error.code}');
+        },
       ),
     ).catchError((Object _) {}));
   }
@@ -93,6 +95,23 @@ class PlayerAds extends ChangeNotifier {
   bool ready = false, privacyRequired = false, _closed = false, _loading = false;
   bool _initialized = false;
   int _generation = 0;
+  Timer? _nativeRetry;
+  int _nativeFailures = 0;
+  void _cancelNativeRetry() {
+    _nativeRetry?.cancel();
+    _nativeRetry = null;
+    _nativeFailures = 0;
+  }
+  void _scheduleNativeRetry() {
+    if (_closed || _nativeRetry != null || _nativeFailures >= 3) return;
+    final delay = Duration(seconds: 30 * (1 << _nativeFailures++));
+    _nativeRetry = Timer(delay, () {
+      _nativeRetry = null;
+      if (!_closed) unawaited(_applyConsent().catchError((Object error) {
+        debugPrint('EGY Player AdMob retry failed: ${error.runtimeType}');
+      }));
+    });
+  }
   Future<void> prepare() async {
     try {
       final done = Completer<void>();
@@ -107,7 +126,8 @@ class PlayerAds extends ChangeNotifier {
       );
       await done.future.timeout(const Duration(seconds: 45));
       await _applyConsent();
-    } catch (_) {
+    } catch (error) {
+      debugPrint('EGY Player AdMob consent setup failed: ${error.runtimeType}');
       // Ads must never prevent playback.
     }
   }
@@ -119,6 +139,8 @@ class PlayerAds extends ChangeNotifier {
     final permitted = await ConsentInformation.instance.canRequestAds();
     if (_closed) return;
     if (!permitted) {
+      debugPrint('EGY Player AdMob: consent does not permit ad requests');
+      _cancelNativeRetry();
       unawaited(finishStartup());
       _generation++;
       final old = ad;
@@ -130,6 +152,7 @@ class PlayerAds extends ChangeNotifier {
     notifyListeners();
     if (!_initialized) {
       await MobileAds.instance.initialize();
+      debugPrint('EGY Player AdMob initialized; live=${kReleaseMode && liveAds}');
       if (_closed) return;
       _initialized = true;
     }
@@ -149,21 +172,33 @@ class PlayerAds extends ChangeNotifier {
         listener: NativeAdListener(
           onAdLoaded: (loaded) {
             if (_closed || op != _generation) { loaded.dispose(); return; }
+            _cancelNativeRetry();
             _loading = false; ad = loaded as NativeAd; ready = true;
             notifyListeners();
           },
           onAdFailedToLoad: (failed, error) {
             failed.dispose();
-            if (!_closed && op == _generation) { _loading = false; }
+            debugPrint('EGY Player AdMob native load failed: ${error.domain}/${error.code}');
+            if (!_closed && op == _generation) {
+              _loading = false;
+              _scheduleNativeRetry();
+            }
           },
         ),
       );
       await request.load();
-    } catch (_) { if (!_closed && op == _generation) _loading = false; }
+    } catch (error) {
+      debugPrint('EGY Player AdMob native request failed: ${error.runtimeType}');
+      if (!_closed && op == _generation) {
+        _loading = false;
+        _scheduleNativeRetry();
+      }
+    }
   }
   void privacyOptions() {
     ConsentForm.showPrivacyOptionsForm((error) {
       if (_closed || error != null) return;
+      _cancelNativeRetry();
       unawaited(finishStartup());
       final old = ad;
       _generation++;
@@ -175,6 +210,7 @@ class PlayerAds extends ChangeNotifier {
   }
   @override void dispose() {
     _closed = true; _generation++;
+    _cancelNativeRetry();
     unawaited(finishStartup());
     ad?.dispose(); ad = null;
     super.dispose();

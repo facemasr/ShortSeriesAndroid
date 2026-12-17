@@ -1,7 +1,7 @@
 name: player
-description: EGY Player standalone Android playback app
+description: EGYPLAYER standalone Android playback app
 publish_to: none
-version: 1.0.0+1
+version: 1.1.0+2
 environment:
   sdk: ">=3.6.0 <4.0.0"
 dependencies:
@@ -13,6 +13,8 @@ dependencies:
   http: ^1.5.0
   html: ^0.15.7
   cronet_http: '>=1.10.1 <1.10.2'
+  youtube_explode_dart: ^3.1.0
+  audio_service: ^0.18.19
   video_player: ^2.9.5
   webview_flutter: ^4.13.0
   webview_flutter_android: ^4.10.0

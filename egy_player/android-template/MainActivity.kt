@@ -4,16 +4,20 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
     private var bridge: MethodChannel? = null
     private var picker: MethodChannel.Result? = null
     private val pickRequest = 9021
 
     private fun incomingLink(intent: Intent?): String? {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+            return Regex("""https://[^\s<>"']+""").find(text)?.value
+        }
         if (intent?.action != Intent.ACTION_VIEW) return null
         val uri = intent.data ?: return null
         return when (uri.scheme) {

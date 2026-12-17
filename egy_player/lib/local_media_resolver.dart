@@ -1,11 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
-
-bool isFirstPartyPage(Uri uri) =>
-    uri.scheme == 'https' && uri.host == 'egyshow.com' &&
-    uri.port == 443 && uri.userInfo.isEmpty && !uri.hasFragment;
+import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 
 class DeclaredVideoSource {
   const DeclaredVideoSource(this.uri, this.format);
@@ -25,43 +23,126 @@ VideoFormat? declaredFormat(Uri uri, String mime) {
   return null;
 }
 
-// Parse only explicitly declared video sources on first-party pages.
-// No script execution, iframe traversal, cookies, or authentication bypass.
-List<DeclaredVideoSource> declaredVideoSources(Uri page, String markup) {
-  if (!isFirstPartyPage(page)) return [];
-  final result = <DeclaredVideoSource>[];
-  final seen = <Uri>{};
-  for (final element in html.parse(markup).querySelectorAll('video[src], video source[src]')) {
-    final value = element.attributes['src']?.trim() ?? '';
-    if (value.isEmpty) continue;
-    final relative = Uri.tryParse(value);
-    if (relative == null) continue;
-    final uri = page.resolveUri(relative);
-    if (!isFirstPartyPage(uri) || !seen.add(uri)) continue;
-    final format = declaredFormat(uri, element.attributes['type'] ?? '');
-    if (format != null) result.add(DeclaredVideoSource(uri, format));
+
+bool publicLink(Uri u) {
+  if(u.scheme!='https'||u.userInfo.isNotEmpty||u.port!=443) return false;
+  final h=u.host.toLowerCase();
+  return RegExp(r'^[a-z0-9.-]+\.[a-z]{2,}$').hasMatch(h) &&
+      !h.endsWith('.local') && !h.endsWith('.localhost') && !h.endsWith('.internal') &&
+      InternetAddress.tryParse(h)==null;
+}
+
+String? youtubeId(Uri u) {
+  if(!publicLink(u)) return null;
+  final host=u.host;
+  final parts=u.pathSegments;
+  String? id;
+  if(host=='youtu.be'&&parts.isNotEmpty){
+    id=parts.first;
+  }else if(host=='youtube.com'||host.endsWith('.youtube.com')||host=='www.youtube-nocookie.com'){
+    if(u.path=='/watch') id=u.queryParameters['v'];
+    if(parts.length>=2&&['shorts','embed','live','v'].contains(parts.first)) id=parts[1];
+  }
+  return id!=null&&RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(id)?id:null;
+}
+
+Future<List<DeclaredVideoSource>> youtubeSources(String id) async {
+  final api=yt.YoutubeExplode();
+  try {
+    final videoId=yt.VideoId(id);
+    final streams=api.videos.streams;
+    try {
+      final manifest=await streams.getManifest(videoId).timeout(const Duration(seconds:16));
+      final muxed=manifest.muxed.toList()..sort((a,b)=>b.bitrate.compareTo(a.bitrate));
+      final choices=[for(final s in muxed) if(publicLink(s.url)) DeclaredVideoSource(s.url,VideoFormat.other)];
+      if(choices.isNotEmpty)return choices;
+    }catch(_){}
+    final live=Uri.parse(await streams.getHttpLiveStreamUrl(videoId).timeout(const Duration(seconds:8)));
+    if(publicLink(live))return [DeclaredVideoSource(live,VideoFormat.hls)];
+    return [];
+  }finally{api.close();}
+}
+
+List<DeclaredVideoSource> declaredVideoSources(Uri page,String markup) {
+  if(!publicLink(page))return [];
+  final doc=html.parse(markup);
+  final result=<DeclaredVideoSource>[];
+  final seen=<Uri>{};
+  final base=page.tryResolveSafe(doc.querySelector('base[href]')?.attributes['href'])??page;
+  void add(String? raw,{String mime='',bool embedded=false}){
+    final uri=base.tryResolveSafe(raw);
+    if(uri==null||uri==page||seen.contains(uri))return;
+    final fmt=declaredFormat(uri,mime);
+    if(embedded&&fmt==null&&youtubeId(uri)==null)return;
+    seen.add(uri);
+    result.add(DeclaredVideoSource(uri,fmt));
+  }
+  for(final el in doc.querySelectorAll('video,video source')){
+    add(el.attributes['src']??el.attributes['data-src'],mime:el.attributes['type']??'');
+  }
+  void structured(dynamic value){
+    if(value is List){for(final item in value){structured(item);}}
+    if(value is Map){
+      if(value['@type']=='VideoObject'){
+        if(value['contentUrl'] is String)add(value['contentUrl']);
+        if(value['embedUrl'] is String)add(value['embedUrl'],embedded:true);
+      }
+      structured(value['@graph']);
+    }
+  }
+  for(final node in doc.querySelectorAll('script[type="application/ld+json"]')){
+    try{structured(jsonDecode(node.text));}on FormatException{continue;}
+  }
+  for(final el in doc.querySelectorAll('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"],meta[itemprop="contentUrl"],iframe[src]')){
+    add(el.attributes['content']??el.attributes['src'],embedded:el.localName=='iframe');
   }
   return result;
 }
 
-Future<List<DeclaredVideoSource>> readDeclaredVideoSources(http.Client client, Uri page) async {
-  if (!isFirstPartyPage(page)) return [];
-  final request = http.Request('GET', page)
-    ..followRedirects = false
-    ..headers['Accept'] = 'text/html';
-  final response = await client.send(request).timeout(const Duration(seconds: 8));
-  final type = (response.headers['content-type'] ?? '').toLowerCase();
-  const limit = 256 * 1024;
-  if (response.statusCode != 200 || !type.startsWith('text/html') ||
-      (response.contentLength ?? 0) > limit) {
-    final sub = response.stream.listen((_) {});
-    await sub.cancel();
-    return [];
+extension on Uri {
+  Uri? tryResolveSafe(String? raw){
+    if(raw==null||raw.trim().isEmpty)return null;
+    try{
+      final u=resolve(raw.trim()).removeFragment();
+      return publicLink(u)?u:null;
+    }on FormatException{return null;}
   }
-  final bytes = <int>[];
-  await for (final chunk in response.stream.timeout(const Duration(seconds: 5))) {
-    if (bytes.length + chunk.length > limit) return [];
-    bytes.addAll(chunk);
+}
+
+Future<List<DeclaredVideoSource>> resolveVideo(http.Client client,Uri page) async {
+  for(var hop=0;hop<5;hop++){
+    final id=youtubeId(page);
+    if(id!=null)return youtubeSources(id);
+    final fmt=declaredFormat(page,'');
+    if(fmt!=null)return [DeclaredVideoSource(page,fmt)];
+    if(!publicLink(page))return [DeclaredVideoSource(page,null)];
+    final request=http.Request('GET',page)..followRedirects=false;
+    final response=await client.send(request).timeout(const Duration(seconds:8));
+    final mime=response.headers['content-type']?.toLowerCase()??'';
+    if(response.statusCode!=200||!mime.contains('html')){
+      await response.stream.listen((_){ }).cancel();
+      if(response.isRedirect){
+        final next=page.tryResolveSafe(response.headers['location']);
+        if(next==null)break;
+        page=next;
+        continue;
+      }
+      if(response.statusCode>=400)return [];
+      return [DeclaredVideoSource(page,declaredFormat(page,mime))];
+    }
+    final bytes=<int>[];
+    const limit=1024*1024;
+    await for(final chunk in response.stream.timeout(const Duration(seconds:6))){
+      bytes.addAll(chunk.take(limit-bytes.length));
+      if(bytes.length>=limit)break;
+    }
+    final found=declaredVideoSources(page,utf8.decode(bytes,allowMalformed:true));
+    final direct=found.where((s)=>youtubeId(s.uri)==null).toList();
+    final embeds=found.map((s)=>youtubeId(s.uri)).whereType<String>();
+    if(embeds.isNotEmpty){
+      try{direct.insertAll(0,await youtubeSources(embeds.first));}catch(_){}
+    }
+    return direct;
   }
-  return declaredVideoSources(page, utf8.decode(bytes, allowMalformed: true));
+  return [];
 }

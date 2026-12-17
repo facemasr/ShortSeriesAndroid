@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import 'player_ads.dart';
+import 'player_session.dart';
 import 'local_media_resolver.dart';
 import 'site_watch_view.dart';
 
@@ -22,6 +23,7 @@ final playerLocale = ValueNotifier<Locale>(const Locale('en'));
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  try{await initSession();}catch(e){debugPrint('EGYPLAYER session unavailable: $e');}
   final deviceLanguage = WidgetsBinding.instance.platformDispatcher.locale.languageCode;
   String? saved;
   try {
@@ -32,7 +34,7 @@ Future<void> main() async {
     valueListenable: playerLocale,
     builder: (context, locale, _) => MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'EGY Player',
+      title: 'EGYPLAYER',
       locale: locale,
       supportedLocales: const [Locale('ar'), Locale('en')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -63,9 +65,11 @@ class PlayTarget {
 }
 // Only direct HTTPS media or Android's permission-scoped content URIs.
 Uri? parseDirectMedia(String? input) {
-  final uri=Uri.tryParse((input??'').trim());
-  if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty||uri.hasFragment) return null;
-  return uri;
+  final raw=(input??'').trim();
+  final uri=Uri.tryParse(raw.startsWith('https://')?raw:'https://$raw');
+  if(!raw.startsWith('https://')&&(raw.contains(':')||!raw.split('/').first.contains('.')))return null;
+  if(uri==null||uri.scheme!='https'||uri.host.isEmpty||uri.userInfo.isNotEmpty||uri.host.contains('%')) return null;
+  return uri.removeFragment();
 }
 Uri? parseLocalMedia(String? input) {
   final uri=Uri.tryParse(input??'');
@@ -299,7 +303,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String errorAr='', errorEn='';
   String get title => (ar ? titleAr : titleEn).isNotEmpty
       ? (ar ? titleAr : titleEn)
-      : ((ar ? titleEn : titleAr).isNotEmpty ? (ar ? titleEn : titleAr) : 'EGY Player');
+      : ((ar ? titleEn : titleAr).isNotEmpty ? (ar ? titleEn : titleAr) : 'EGYPLAYER');
   String get error => ar ? errorAr : errorEn;
   void clearError(){errorAr='';errorEn='';}
   void setError(String a,String e){errorAr=a;errorEn=e;}
@@ -361,21 +365,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
     String input='';
     final result=await showDialog<String>(context:context,builder:(ctx)=>Directionality(
       textDirection:ar?TextDirection.rtl:TextDirection.ltr,child:AlertDialog(
-      title:Text(t('تشغيل رابط مباشر','Play a direct link')),
+      title:Text(t('تشغيل رابط فيديو','Play a video link')),
       content:Column(mainAxisSize:MainAxisSize.min,children:[
         TextField(autofocus:true,keyboardType:TextInputType.url,textDirection:TextDirection.ltr,
           autocorrect:false,enableSuggestions:false,
           decoration:const InputDecoration(hintText:'https://example.com/video.m3u8'),
           onChanged:(v)=>input=v,onSubmitted:(v)=>Navigator.pop(ctx,v)),
         const SizedBox(height:12),
-        Text(t('أدخل رابط فيديو مصرح به أو صفحة فيديو مباشرة من EGYSHOW.','Enter an authorized direct stream or an EGYSHOW video page.')),
+        Text(t('الصق رابط يوتيوب أو صفحة فيديو أو بث مباشر.','Paste a YouTube link, video page or live stream.')),
       ]),
       actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:Text(t('إلغاء','Cancel'))),
         FilledButton(onPressed:()=>Navigator.pop(ctx,input),child:Text(t('تشغيل','Play')))],
     )));
     if(result==null||!mounted)return;
     final uri=parseDirectMedia(result);
-    if(uri==null){setState(()=>setError('أدخل رابط HTTPS مباشر صالحاً','Enter a valid direct HTTPS URL'));return;}
+    if(uri==null){setState(()=>setError('أدخل رابط HTTPS صالحًا','Enter a valid HTTPS URL'));return;}
     await playExternal(uri);
   }
   Future<void> playExternal(Uri uri,{bool initial=false}) async {
@@ -388,6 +392,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     cancelNextEpisode(refresh:false);episodes=[];episodeMediaId=null;episodesLoading=false;serverFormats.clear();reelsMode=false;episodeTransition=false;recoveryAttempts=0;scrubPosition=null;scrubController=null;
     String name='';
     setState((){siteTarget=null;siteMediaId=null;siteLoading=false;target=null;externalMedia=uri;externalName=name;setTitles(local?'فيديو من الهاتف':'فيديو عبر الإنترنت',local?'Local video':'Network video');sources=[];index=-1;busy=true;clearError();locked=false;});
+    session?.detach();
     await old?.dispose();
     VideoPlayerController? candidate;
     try{
@@ -400,21 +405,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if(!mounted||generation!=op)return;
       if(initial)ads.beginStartup();
       if(local){
-        candidate=VideoPlayerController.contentUri(uri,viewType:VideoViewType.platformView);
+        candidate=VideoPlayerController.contentUri(uri,videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:true),viewType:VideoViewType.platformView);
         await candidate.initialize().timeout(const Duration(seconds:25));
       }else{
-        List<DeclaredVideoSource> inputs;
-        try{
-          final detected=await detectMediaFormat(client,uri);
-          inputs=[DeclaredVideoSource(uri,detected)];
-        }on FormatException{
-          if(!isFirstPartyPage(uri))rethrow;
-          inputs=await readDeclaredVideoSources(client,uri);
-          if(inputs.isEmpty)rethrow;
-        }
+        final inputs=await resolveVideo(client,uri).timeout(const Duration(seconds:32));
+        if(inputs.isEmpty)throw const FormatException();
+        name=youtubeId(uri)!=null?'YouTube':uri.host;
         for(final input in inputs.take(4)){
           if(!mounted||generation!=op)return;
-          final nextCandidate=VideoPlayerController.networkUrl(input.uri,formatHint:input.format,viewType:VideoViewType.platformView);
+          final nextCandidate=VideoPlayerController.networkUrl(input.uri,formatHint:input.format,videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:true),viewType:VideoViewType.platformView);
           try{
             await nextCandidate.initialize().timeout(const Duration(seconds:25));
             candidate=nextCandidate;break;
@@ -427,6 +426,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await candidate.setVolume(volume);
       await ads.finishStartup();
       if(!mounted||generation!=op){await candidate.dispose();return;}
+      session?.attach(candidate,name.isEmpty?title:name);
       await candidate.play();
       if(!mounted||generation!=op){await candidate.dispose();return;}
       setState((){video=candidate;if(name.isNotEmpty)setTitles(name,name);externalName=name;busy=false;});
@@ -435,7 +435,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }catch(e){
       await candidate?.dispose();
       unawaited(ads.finishStartup());
-      if(mounted&&generation==op)setState((){busy=false;if(e is FormatException){setError('الرابط صفحة ويب وليس مصدر فيديو مباشر. استخدم رابط البث الرسمي.','This is a web page, not a direct media source. Use the official stream URL.');}else{setError('تعذر تشغيل الفيديو. تحقق من الرابط أو صيغة الملف.','Unable to play video. Check the URL or file format.');}});
+      if(mounted&&generation==op)setState((){busy=false;if(e is FormatException){setError('لم نجد مصدر فيديو متاحًا في الصفحة. جرّب رابط الفيديو المباشر.','No playable source found. Try a direct video URL.');}else{setError('تعذر تشغيل الفيديو. تحقق من الرابط أو صيغة الملف.','Unable to play video. Check the URL or file format.');}});
     }
   }
   Future<void> retryCurrent() async {
@@ -472,6 +472,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final enterReels=next.reels&&(!fromEpisode||full);
     setState((){siteTarget=null;siteMediaId=null;siteLoading=false;target=next;if(!keepQueue){episodes=[];episodeMediaId=null;episodesLoading=false;}reelsMode=next.reels;if(enterReels)full=true;else if(!fromEpisode)full=false;episodeTransition=false;externalMedia=null;externalName='';if(!keepQueue)setTitles('','');sources=[];index=-1;busy=true;clearError();locked=false;controls=true;});
     if(enterReels){try{await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);}catch(_){}}
+    session?.detach();
     await old?.dispose();
     try {
       final path='/api/v1/mobile/guest/player?type=${next.type}&id=${next.id}';
@@ -520,6 +521,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     video=null;
     cancelNextEpisode(refresh:false);episodeTransition=false;scrubPosition=null;scrubController=null;
     setState((){busy=true;index=next;clearError();controls=true;});
+    session?.detach();
     await old?.dispose();
     final order=automatic?List<int>.generate(sources.length,(offset)=>(next+offset)%sources.length):[next];
     for(final i in order){
@@ -536,7 +538,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final format=switch(data['type']){'hls'=>VideoFormat.hls,'dash'=>VideoFormat.dash,'video'=>VideoFormat.other,_=>declaredFormat(uri,'')??(throw StateError('unsupported stream'))};
         // The approved stream is classified locally; do not consume the lease with a probe.
         if(mounted&&generation==op)setState(()=>serverFormats[i]=formatName(format));
-        candidate=VideoPlayerController.networkUrl(uri,formatHint:format,viewType:VideoViewType.platformView);
+        candidate=VideoPlayerController.networkUrl(uri,formatHint:format,videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:true),viewType:VideoViewType.platformView);
         await candidate.initialize().timeout(const Duration(seconds:25));
         if(!mounted||generation!=op){await candidate.dispose();return;}
         if(resume>Duration.zero&&resume<candidate.value.duration)await candidate.seekTo(resume);
@@ -544,6 +546,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await candidate.setVolume(volume);
         await ads.finishStartup();
         if(!mounted||generation!=op){await candidate.dispose();return;}
+        session?.attach(candidate,title);
         if(wasPlaying||automatic)await candidate.play();
         if(!mounted||generation!=op){await candidate.dispose();return;}
         setState((){video=candidate;index=i;busy=false;failedServers.remove(i);pendingResume=Duration.zero;});
@@ -579,7 +582,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   String stamp(Duration d)=>'${d.inHours>0?'${d.inHours}:':''}${(d.inMinutes%60).toString().padLeft(2,'0')}:${(d.inSeconds%60).toString().padLeft(2,'0')}';
   @override void dispose(){
     ads.removeListener(onAdChanged);ads.dispose();
-    unawaited(saveProgress());progressTimer?.cancel();nextEpisodeTimer?.cancel();generation++;hideTimer?.cancel();bridge.setMethodCallHandler(null);video?.dispose();metadataClient?.close();client.close();
+    unawaited(saveProgress());progressTimer?.cancel();nextEpisodeTimer?.cancel();generation++;hideTimer?.cancel();bridge.setMethodCallHandler(null);session?.detach();video?.dispose();metadataClient?.close();client.close();
     SystemChrome.setPreferredOrientations([]);SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);super.dispose();
   }
   Widget surface(){
@@ -663,7 +666,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     Text(label,style:const TextStyle(fontSize:10,shadows:[Shadow(color:Colors.black,blurRadius:6)])),
   ]));
   @override Widget build(BuildContext context)=>siteTarget!=null?siteScreen():Directionality(textDirection:ar?TextDirection.rtl:TextDirection.ltr,child:PopScope(canPop:!full,onPopInvokedWithResult:(didPop,_) {if(!didPop&&full)unawaited(toggleFull());},child:Scaffold(
-    appBar:full?null:AppBar(title:Row(children:[Image.asset('assets/brand/logo-full.png',height:30,width:95,fit:BoxFit.contain),const SizedBox(width:8),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis))]),actions:[
+    appBar:full?null:AppBar(title:Row(children:[Image.asset('assets/brand/logo-full.png',height:38,width:38,fit:BoxFit.contain),const SizedBox(width:8),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis))]),actions:[
       IconButton(tooltip:t('اللغة','Language'),icon:const Icon(Icons.translate),onPressed:chooseLanguage),
       if(ads.privacyRequired)IconButton(tooltip:t('خصوصية الإعلانات','Ad privacy'),icon:const Icon(Icons.privacy_tip_outlined),onPressed:ads.privacyOptions),
     ]),
@@ -671,7 +674,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       AspectRatio(aspectRatio:video?.value.isInitialized==true ? video!.value.aspectRatio.clamp(0.5,2.4).toDouble() : 16/9,child:surface()),
       if(target==null) Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
         if(target==null&&externalMedia==null)Text(t('مشغل الفيديو الخاص بك','Your video player'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
-        if(target==null&&externalMedia==null)Padding(padding:const EdgeInsets.only(top:8,bottom:16),child:Text(t('شغّل الفيديوهات من هاتفك أو عبر رابط مباشر.','Play videos from your phone or a direct link.'))),
+        if(target==null&&externalMedia==null)Padding(padding:const EdgeInsets.only(top:8,bottom:16),child:Text(t('شغّل فيديو من هاتفك أو الصق رابط يوتيوب أو موقع فيديو.','Play local videos, YouTube links or video pages.'))),
         FilledButton.icon(onPressed:enterLink,icon:const Icon(Icons.link),label:Text(t('فتح رابط فيديو','Open video URL'))),
         const SizedBox(height:8),
         OutlinedButton.icon(onPressed:pickLocal,icon:const Icon(Icons.folder_open),label:Text(t('فيديوهات الهاتف','Browse phone videos'))),

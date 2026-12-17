@@ -6,6 +6,7 @@ on:
       - feature/egyshow-site-refresh-no-tv-20261121
       - fix/egyshow-member-playback-ads-20261125
       - feature/egyshow-guest-external-player-20261127
+      - feature/egyplayer-links-background-20261217
   pull_request:
     branches:
       - feature/egyshow-direct-yacine-channels-20261104
@@ -15,6 +16,7 @@ permissions:
 
 jobs:
   android:
+    if: github.ref != 'refs/heads/feature/egyplayer-links-background-20261217'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -107,7 +109,7 @@ jobs:
           retention-days: 14
 
   player:
-    if: github.ref == 'refs/heads/feature/egyshow-guest-external-player-20261127'
+    if: github.ref == 'refs/heads/feature/egyshow-guest-external-player-20261127' || github.ref == 'refs/heads/feature/egyplayer-links-background-20261217'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -120,18 +122,17 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Generate independent EGY Player Android project
+      - name: Generate independent EGYPLAYER Android project
         run: |
           flutter create --platforms=android --org com.egyshow --project-name player "$RUNNER_TEMP/egy_player"
           cp egy_player/pubspec.yaml "$RUNNER_TEMP/egy_player/pubspec.yaml"
           cp egy_player/lib/*.dart "$RUNNER_TEMP/egy_player/lib/"
           cp egy_player/android-template/MainActivity.kt "$RUNNER_TEMP/egy_player/android/app/src/main/kotlin/com/egyshow/player/MainActivity.kt"
           rm -f "$RUNNER_TEMP/egy_player/test/widget_test.dart"
-          cp egy_player/test/launch_contract_test.dart "$RUNNER_TEMP/egy_player/test/"
+          cp egy_player/test/*_test.dart "$RUNNER_TEMP/egy_player/test/"
           cd "$RUNNER_TEMP/egy_player"
           mkdir -p assets/brand
-          curl --fail --silent --show-error --location https://egyshow.com/assets/brand/logo-full.png -o assets/brand/logo-full.png
-          echo 'd09b7f25afff2fd5cf491aae69559b5a237925467964210b91fd0cf81697e1af  assets/brand/logo-full.png' | sha256sum -c -
+          cp "$GITHUB_WORKSPACE/egy_player/assets/brand/logo-full.png" assets/brand/
           python3 -m pip install --quiet Pillow
           python3 - <<'PY'
           from PIL import Image
@@ -156,9 +157,15 @@ jobs:
           permission=ET.Element('uses-permission',{attr('name'):'android.permission.INTERNET'})
           root.insert(0,permission)
           application=root.find('application')
-          application.set(attr('label'),'EGY Player')
+          application.set(attr('label'),'EGYPLAYER')
           ET.SubElement(application,'meta-data',{attr('name'):'com.google.android.gms.ads.APPLICATION_ID',attr('value'):'ca-app-pub-8994881827340014~1912860117'})
           application.set(attr('usesCleartextTraffic'),'false')
+          for permission_name in ('WAKE_LOCK','FOREGROUND_SERVICE','FOREGROUND_SERVICE_MEDIA_PLAYBACK'):
+              root.insert(0,ET.Element('uses-permission',{attr('name'):'android.permission.'+permission_name}))
+          service=ET.SubElement(application,'service',{attr('name'):'com.ryanheise.audioservice.AudioService',attr('exported'):'true',attr('foregroundServiceType'):'mediaPlayback'})
+          ET.SubElement(ET.SubElement(service,'intent-filter'),'action',{attr('name'):'android.media.browse.MediaBrowserService'})
+          receiver=ET.SubElement(application,'receiver',{attr('name'):'com.ryanheise.audioservice.MediaButtonReceiver',attr('exported'):'true'})
+          ET.SubElement(ET.SubElement(receiver,'intent-filter'),'action',{attr('name'):'android.intent.action.MEDIA_BUTTON'})
           activity=application.find('activity')
           activity.set(attr('launchMode'),'singleTop')
           ET.SubElement(activity,'meta-data',{attr('name'):'flutter_deeplinking_enabled',attr('value'):'false'})
@@ -167,6 +174,10 @@ jobs:
           ET.SubElement(intent,'category',{attr('name'):'android.intent.category.DEFAULT'})
           ET.SubElement(intent,'category',{attr('name'):'android.intent.category.BROWSABLE'})
           ET.SubElement(intent,'data',{attr('scheme'):'egyplayer',attr('host'):'play'})
+          share=ET.SubElement(activity,'intent-filter')
+          ET.SubElement(share,'action',{attr('name'):'android.intent.action.SEND'})
+          ET.SubElement(share,'category',{attr('name'):'android.intent.category.DEFAULT'})
+          ET.SubElement(share,'data',{attr('mimeType'):'text/plain'})
           # Allow opening direct HTTPS video and permission-scoped local content.
           for scheme in ('content','https'):
               video_filter=ET.SubElement(activity,'intent-filter')
@@ -196,7 +207,7 @@ jobs:
               }
           }
           GRADLE
-      - name: Test and build EGY Player
+      - name: Test and build EGYPLAYER
         run: |
           cd "$RUNNER_TEMP/egy_player"
           flutter pub get
@@ -213,15 +224,15 @@ jobs:
           s=s.replace('release {','release {\n            isMinifyEnabled = false\n            isShrinkResources = false',1)
           p.write_text(s)
           PY
-          flutter build apk --release --build-name=1.0.0 --build-number=1 --dart-define=EGY_LIVE_ADS=true
+          flutter build apk --release --build-name=1.1.0 --build-number=2 --dart-define=EGY_LIVE_ADS=true
           APK=build/app/outputs/flutter-apk/app-release.apk
           SDK_DIR=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}
           AAPT="$(find "$SDK_DIR/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
-          "$AAPT" dump badging "$APK" | grep -E "^package: name='com.egyshow.player' versionCode='1' versionName='1.0.0'"
-          cp "$APK" "$GITHUB_WORKSPACE/EGY-Player-v1.0.0.apk"
+          "$AAPT" dump badging "$APK" | grep -E "^package: name='com.egyshow.player' versionCode='2' versionName='1.1.0'"
+          cp "$APK" "$GITHUB_WORKSPACE/EGYPLAYER-v1.1.0.apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: EGY-Player-Android-1.0.0-CI-CANDIDATE
-          path: EGY-Player-v1.0.0.apk
+          name: EGYPLAYER-Android-1.1.0-CI-CANDIDATE
+          path: EGYPLAYER-v1.1.0.apk
           if-no-files-found: error
           retention-days: 14

@@ -63,7 +63,8 @@ Future<List<DeclaredVideoSource>> youtubeSources(String id) async {
   }finally{api.close();}
 }
 
-List<DeclaredVideoSource> declaredVideoSources(Uri page,String markup) {
+List<DeclaredVideoSource> declaredVideoSources(Uri page,String markup,{bool external=false}) {
+  if(!external&&page.host!='egyshow.com')return [];
   if(!publicLink(page))return [];
   final doc=html.parse(markup);
   final result=<DeclaredVideoSource>[];
@@ -72,6 +73,7 @@ List<DeclaredVideoSource> declaredVideoSources(Uri page,String markup) {
   void add(String? raw,{String mime='',bool embedded=false}){
     final uri=base.tryResolveSafe(raw);
     if(uri==null||uri==page||seen.contains(uri))return;
+    if(!external&&(embedded||uri.host!=page.host))return;
     final fmt=declaredFormat(uri,mime);
     if(embedded&&fmt==null&&youtubeId(uri)==null)return;
     seen.add(uri);
@@ -121,7 +123,7 @@ Future<List<DeclaredVideoSource>> resolveVideo(http.Client client,Uri page) asyn
     final mime=response.headers['content-type']?.toLowerCase()??'';
     if(response.statusCode!=200||!mime.contains('html')){
       await response.stream.listen((_){ }).cancel();
-      if(response.isRedirect){
+      if(const [301,302,303,307,308].contains(response.statusCode)){
         final next=page.tryResolveSafe(response.headers['location']);
         if(next==null)break;
         page=next;
@@ -136,7 +138,17 @@ Future<List<DeclaredVideoSource>> resolveVideo(http.Client client,Uri page) asyn
       bytes.addAll(chunk.take(limit-bytes.length));
       if(bytes.length>=limit)break;
     }
-    final found=declaredVideoSources(page,utf8.decode(bytes,allowMalformed:true));
+    final markup=utf8.decode(bytes,allowMalformed:true);
+    final found=declaredVideoSources(page,markup,external:true);
+    if(found.isEmpty&&hop<2){
+      final frames=html.parse(markup).querySelectorAll('iframe[src]');
+      final players=frames.map((e)=>page.tryResolveSafe(e.attributes['src'])).whereType<Uri>()
+          .where((u)=>u!=page&&RegExp(r'player|embed|video',caseSensitive:false).hasMatch(u.host+u.path));
+      if(players.isNotEmpty){
+        page=players.first;
+        continue;
+      }
+    }
     final direct=found.where((s)=>youtubeId(s.uri)==null).toList();
     final embeds=found.map((s)=>youtubeId(s.uri)).whereType<String>();
     if(embeds.isNotEmpty){

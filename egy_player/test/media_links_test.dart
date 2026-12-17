@@ -20,6 +20,6 @@ void main(){
     expect(result.map((e)=>e.uri.toString()),['https://example.org/show/a.m3u8?t=1&k=4','https://cdn.example.com/clip.mp4']);
   });
   test('structured video metadata',(){
-    expect(declaredVideoSources(Uri.parse('https://example.org/page'),'<script type="application/ld+json">{"@type":"VideoObject","contentUrl":"/video.mpd"}</script>').single.uri.path,'/video.mpd');
+    expect(declaredVideoSources(Uri.parse('https://example.org/page'),'<script type="application/ld+json">{"@type":"VideoObject","contentUrl":"/video.mpd"}</script>',external:true).single.uri.path,'/video.mpd');
   });
 }

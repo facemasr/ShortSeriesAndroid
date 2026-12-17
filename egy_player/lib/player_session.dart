@@ -32,11 +32,13 @@ class PlayerSession extends BaseAudioHandler {
     playbackState.add(PlaybackState());
     mediaItem.add(null);
   }
+  bool _stopped=false;
   void _publish(){
     final v=_video?.value;
     if(v==null)return;
     final active=v.isPlaying&&!v.hasError;
-    final state=v.hasError?AudioProcessingState.idle:v.isBuffering?AudioProcessingState.buffering:AudioProcessingState.ready;
+    if(active)_stopped=false;
+    final state=v.hasError||_stopped||v.isCompleted?AudioProcessingState.idle:v.isBuffering?AudioProcessingState.buffering:AudioProcessingState.ready;
     final old=playbackState.value;
     if(old.playing==active&&old.processingState==state&&old.speed==v.playbackSpeed&&
         (old.position-v.position).abs()<const Duration(seconds:1))return;
@@ -50,6 +52,7 @@ class PlayerSession extends BaseAudioHandler {
   @override Future<void> pause() async {await _video?.pause();}
   @override Future<void> seek(Duration position) async {await _video?.seekTo(position);}
   @override Future<void> stop() async {
+    _stopped=true;
     await pause();
     await super.stop();
   }

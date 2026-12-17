@@ -63,7 +63,7 @@ class PlayTarget {
     return PlayTarget(type!,id,u.queryParameters['lang']!='en',reels:type=='episode'&&u.queryParameters['mode']=='reels',mediaId:mediaId!=null&&mediaId>0?mediaId:null);
   }
 }
-// Only direct HTTPS media or Android's permission-scoped content URIs.
+// HTTPS media and web pages or Android's permission-scoped content URIs.
 Uri? parseDirectMedia(String? input) {
   final raw=(input??'').trim();
   final uri=Uri.tryParse(raw.startsWith('https://')?raw:'https://$raw');
@@ -80,21 +80,6 @@ VideoFormat? formatFor(Uri uri) {
   if(path.endsWith('.m3u8'))return VideoFormat.hls;
   if(path.endsWith('.mpd'))return VideoFormat.dash;
   return null; // let Media3 infer progressive media
-}
-// Probe authorized direct media without downloading the entire response.
-Future<VideoFormat?> detectMediaFormat(http.Client client,Uri uri) async {
-  final known=formatFor(uri);
-  if(known!=null)return known;
-  try {
-    final response=await client.head(uri).timeout(const Duration(seconds:5));
-    if(response.statusCode<200||response.statusCode>=300)return null;
-    final mime=(response.headers['content-type']??'').split(';').first.trim().toLowerCase();
-    if(mime.contains('mpegurl'))return VideoFormat.hls;
-    if(mime=='application/dash+xml')return VideoFormat.dash;
-    if(mime.startsWith('video/')||mime.startsWith('audio/'))return VideoFormat.other;
-    if(mime=='text/html')throw const FormatException('html_not_media');
-  } on FormatException {rethrow;} catch (_) {}
-  return null;
 }
 class PlayerScreen extends StatefulWidget {
   const PlayerScreen({super.key});
@@ -433,7 +418,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
       await syncFullscreenOrientation();
       if(mounted&&generation==op)showControls();
     }catch(e){
-      await candidate?.dispose();
+      if(generation==op)session?.detach();
+        await candidate?.dispose();
       unawaited(ads.finishStartup());
       if(mounted&&generation==op)setState((){busy=false;if(e is FormatException){setError('لم نجد مصدر فيديو متاحًا في الصفحة. جرّب رابط الفيديو المباشر.','No playable source found. Try a direct video URL.');}else{setError('تعذر تشغيل الفيديو. تحقق من الرابط أو صيغة الملف.','Unable to play video. Check the URL or file format.');}});
     }
@@ -553,6 +539,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         await syncFullscreenOrientation();
         if(mounted&&generation==op)showControls();return;
       }catch(_){
+        if(generation==op)session?.detach();
         await candidate?.dispose();
         if(!mounted||generation!=op)return;
         setState(()=>failedServers.add(i));

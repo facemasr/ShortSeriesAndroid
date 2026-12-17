@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:video_player/video_player.dart';
 import 'player_ads.dart';
+import 'player_search.dart';
 import 'player_session.dart';
 import 'local_media_resolver.dart';
 import 'site_watch_view.dart';
@@ -346,6 +347,26 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if(uri!=null&&mounted)await playExternal(uri);
     } catch(_){if(mounted)setState(()=>setError('تعذر فتح ملف الفيديو','Unable to open video file'));}
   }
+  List<DeclaredVideoSource> links=[];
+  int linkIndex=-1;
+  Future<void> searchLibrary()async{
+    final value=await Navigator.push<String>(context,MaterialPageRoute(builder:(_)=>PlayerSearch(
+      ar:ar,lookup:(path)=>request(path),link:(s)=>s.contains(RegExp(r'\s'))?null:parseDirectMedia(s))));
+    if(value!=null&&mounted)await dispatch(value);
+  }
+  Widget startPanel()=>Container(
+    margin:const EdgeInsets.fromLTRB(16,20,16,4),
+    padding:const EdgeInsets.symmetric(horizontal:20,vertical:28),
+    decoration:BoxDecoration(borderRadius:BorderRadius.circular(28),
+      gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xff41151d),Color(0xff18181f),Color(0xff111117)]),
+      border:Border.all(color:Colors.white12)),
+    child:Column(children:[
+      ClipOval(child:Image.asset('assets/brand/logo-full.png',height:80,width:80)),
+      const SizedBox(height:14),
+      Text(t('فيديوهات الهاتف','On this device'),style:const TextStyle(fontWeight:FontWeight.w700,fontSize:23)),
+      const SizedBox(height:20),
+      SizedBox(width:double.infinity,child:FilledButton.icon(style:FilledButton.styleFrom(backgroundColor:red,foregroundColor:Colors.white,minimumSize:const Size(0,52)),onPressed:pickLocal,icon:const Icon(Icons.folder_open_rounded),label:Text(t('اختيار فيديو','Choose video')))),
+    ]));
   Future<void> enterLink() async {
     String input='';
     final result=await showDialog<String>(context:context,builder:(ctx)=>Directionality(
@@ -367,13 +388,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     if(uri==null){setState(()=>setError('أدخل رابط HTTPS صالحًا','Enter a valid HTTPS URL'));return;}
     await playExternal(uri);
   }
-  Future<void> playExternal(Uri uri,{bool initial=false}) async {
+  Future<void> playExternal(Uri uri,{bool initial=false,int? preferred}) async {
     if(!mounted)return;
     if(!initial)unawaited(ads.finishStartup());
     unawaited(saveProgress());
     final op=++generation;
     final old=video;video=null;
     final local=uri.scheme=='content';
+    final position=preferred==null?Duration.zero:old?.value.position??Duration.zero;
+    if(preferred==null){links=[];linkIndex=-1;}
     cancelNextEpisode(refresh:false);episodes=[];episodeMediaId=null;episodesLoading=false;serverFormats.clear();reelsMode=false;episodeTransition=false;recoveryAttempts=0;scrubPosition=null;scrubController=null;
     String name='';
     setState((){siteTarget=null;siteMediaId=null;siteLoading=false;target=null;externalMedia=uri;externalName=name;setTitles(local?'فيديو من الهاتف':'فيديو عبر الإنترنت',local?'Local video':'Network video');sources=[];index=-1;busy=true;clearError();locked=false;});
@@ -393,15 +416,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
         candidate=VideoPlayerController.contentUri(uri,videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:true),viewType:VideoViewType.platformView);
         await candidate.initialize().timeout(const Duration(seconds:25));
       }else{
-        final inputs=await resolveVideo(client,uri).timeout(const Duration(seconds:32));
+        final inputs=preferred==null?await resolveVideo(client,uri).timeout(const Duration(seconds:35)):links;
+        if(!mounted||op!=generation)return;
+        links=inputs;
         if(inputs.isEmpty)throw const FormatException();
         name=youtubeId(uri)!=null?'YouTube':uri.host;
-        for(final input in inputs.take(4)){
+        final order=[if(preferred!=null)preferred,for(var i=0;i<inputs.length;i++)if(i!=preferred)i];
+        for(final i in order.take(4)){
+          final input=inputs[i];
           if(!mounted||generation!=op)return;
           final nextCandidate=VideoPlayerController.networkUrl(input.uri,formatHint:input.format,videoPlayerOptions:VideoPlayerOptions(allowBackgroundPlayback:true),viewType:VideoViewType.platformView);
           try{
             await nextCandidate.initialize().timeout(const Duration(seconds:25));
-            candidate=nextCandidate;break;
+            if(position>Duration.zero&&position<nextCandidate.value.duration)await nextCandidate.seekTo(position);
+            if(!mounted||op!=generation){await nextCandidate.dispose();return;}
+            linkIndex=i;candidate=nextCandidate;break;
           }catch(_){await nextCandidate.dispose();}
         }
         if(candidate==null)throw StateError('No playable declared source');
@@ -456,7 +485,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
     cancelNextEpisode(refresh:false);scrubPosition=null;scrubController=null;failedServers.clear();serverFormats.clear();pendingResume=Duration.zero;
     final keepQueue=fromEpisode&&next.type=='episode'&&episodes.any((e)=>episodeNumber(e['id'])==next.id);
     final enterReels=next.reels&&(!fromEpisode||full);
-    setState((){siteTarget=null;siteMediaId=null;siteLoading=false;target=next;if(!keepQueue){episodes=[];episodeMediaId=null;episodesLoading=false;}reelsMode=next.reels;if(enterReels)full=true;else if(!fromEpisode)full=false;episodeTransition=false;externalMedia=null;externalName='';if(!keepQueue)setTitles('','');sources=[];index=-1;busy=true;clearError();locked=false;controls=true;});
+    setState((){siteTarget=null;siteMediaId=null;siteLoading=false;target=next;links=[];linkIndex=-1;if(!keepQueue){episodes=[];episodeMediaId=null;episodesLoading=false;}reelsMode=next.reels;if(enterReels)full=true;else if(!fromEpisode)full=false;episodeTransition=false;externalMedia=null;externalName='';if(!keepQueue)setTitles('','');sources=[];index=-1;busy=true;clearError();locked=false;controls=true;});
     if(enterReels){try{await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);}catch(_){}}
     session?.detach();
     await old?.dispose();
@@ -654,17 +683,29 @@ class _PlayerScreenState extends State<PlayerScreen> {
   ]));
   @override Widget build(BuildContext context)=>siteTarget!=null?siteScreen():Directionality(textDirection:ar?TextDirection.rtl:TextDirection.ltr,child:PopScope(canPop:!full,onPopInvokedWithResult:(didPop,_) {if(!didPop&&full)unawaited(toggleFull());},child:Scaffold(
     appBar:full?null:AppBar(title:Row(children:[Image.asset('assets/brand/logo-full.png',height:38,width:38,fit:BoxFit.contain),const SizedBox(width:8),Expanded(child:Text(title,maxLines:1,overflow:TextOverflow.ellipsis))]),actions:[
+      IconButton(tooltip:t('بحث إيجي شو','Search EGYSHOW'),icon:const Icon(Icons.search_rounded),onPressed:searchLibrary),
       IconButton(tooltip:t('اللغة','Language'),icon:const Icon(Icons.translate),onPressed:chooseLanguage),
       if(ads.privacyRequired)IconButton(tooltip:t('خصوصية الإعلانات','Ad privacy'),icon:const Icon(Icons.privacy_tip_outlined),onPressed:ads.privacyOptions),
     ]),
     body:full?(reelActive?reelsSurface():surface()):SafeArea(child:ListView(children:[
-      AspectRatio(aspectRatio:video?.value.isInitialized==true ? video!.value.aspectRatio.clamp(0.5,2.4).toDouble() : 16/9,child:surface()),
-      if(target==null) Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
-        if(target==null&&externalMedia==null)Text(t('مشغل الفيديو الخاص بك','Your video player'),style:const TextStyle(fontSize:24,fontWeight:FontWeight.bold)),
-        if(target==null&&externalMedia==null)Padding(padding:const EdgeInsets.only(top:8,bottom:16),child:Text(t('شغّل فيديو من هاتفك أو الصق رابط يوتيوب أو موقع فيديو.','Play local videos, YouTube links or video pages.'))),
-        FilledButton.icon(onPressed:enterLink,icon:const Icon(Icons.link),label:Text(t('فتح رابط فيديو','Open video URL'))),
-        const SizedBox(height:8),
-        OutlinedButton.icon(onPressed:pickLocal,icon:const Icon(Icons.folder_open),label:Text(t('فيديوهات الهاتف','Browse phone videos'))),
+      if(target==null&&externalMedia==null&&!busy&&error.isEmpty)startPanel() else AspectRatio(aspectRatio:video?.value.isInitialized==true ? video!.value.aspectRatio.clamp(0.5,2.4).toDouble() : 16/9,child:surface()),
+      Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+        if(target==null&&externalMedia==null)Padding(padding:const EdgeInsets.only(bottom:12),child:OutlinedButton.icon(
+          style:OutlinedButton.styleFrom(minimumSize:const Size(0,52)),onPressed:searchLibrary,icon:const Icon(Icons.search),label:Text(t('بحث في إيجي شو','Search EGYSHOW')))),
+        Row(children:[
+          if(target!=null||externalMedia!=null)...[IconButton.filledTonal(onPressed:pickLocal,tooltip:t('فيديوهات الهاتف','Phone videos'),icon:const Icon(Icons.folder_open)),const SizedBox(width:10)],
+          Expanded(child:FilledButton.tonalIcon(style:FilledButton.styleFrom(minimumSize:const Size(0,50)),onPressed:enterLink,icon:const Icon(Icons.link),label:Text(t('رابط يوتيوب أو موقع فيديو','YouTube or video URL')))),
+        ]),
+        if(externalMedia!=null&&links.isNotEmpty)...[
+          const SizedBox(height:20),
+          Row(children:[const Icon(Icons.dns_outlined,size:18),const SizedBox(width:8),Text(t('مصادر الفيديو','Video sources')),const Spacer(),
+            IconButton(tooltip:t('تحديث المصادر','Refresh sources'),onPressed:busy?null:retryCurrent,icon:const Icon(Icons.refresh))]),
+          Wrap(spacing:8,runSpacing:4,children:List.generate(links.length,(i){
+            final f=links[i].format;
+            return ChoiceChip(label:Text('${serverName(i)}${f==null?"":" · ${formatName(f)}"}'),selected:linkIndex==i,
+              onSelected:busy||linkIndex==i?null:(_)=>playExternal(externalMedia!,preferred:i));
+          })),
+        ],
       ])),
       if(externalMedia!=null)Padding(padding:const EdgeInsets.symmetric(horizontal:16),child:Row(children:[
         const Icon(Icons.speed),const SizedBox(width:8),Text(t('سرعة التشغيل','Playback speed')),const Spacer(),

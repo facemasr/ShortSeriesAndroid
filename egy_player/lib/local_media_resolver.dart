@@ -111,7 +111,7 @@ extension on Uri {
   }
 }
 
-Future<List<DeclaredVideoSource>> resolveVideo(http.Client client,Uri page) async {
+Future<List<DeclaredVideoSource>> resolveVideo(http.Client client,Uri page,{bool nested=false}) async {
   for(var hop=0;hop<5;hop++){
     final id=youtubeId(page);
     if(id!=null)return youtubeSources(id);
@@ -140,21 +140,32 @@ Future<List<DeclaredVideoSource>> resolveVideo(http.Client client,Uri page) asyn
     }
     final markup=utf8.decode(bytes,allowMalformed:true);
     final found=declaredVideoSources(page,markup,external:true);
-    if(found.isEmpty&&hop<2){
-      final frames=html.parse(markup).querySelectorAll('iframe[src]');
-      final players=frames.map((e)=>page.tryResolveSafe(e.attributes['src'])).whereType<Uri>()
-          .where((u)=>u!=page&&RegExp(r'player|embed|video',caseSensitive:false).hasMatch(u.host+u.path));
-      if(players.isNotEmpty){
-        page=players.first;
-        continue;
-      }
-    }
     final direct=found.where((s)=>youtubeId(s.uri)==null).toList();
-    final embeds=found.map((s)=>youtubeId(s.uri)).whereType<String>();
-    if(embeds.isNotEmpty){
-      try{direct.insertAll(0,await youtubeSources(embeds.first));}catch(_){}
+    if(!nested){
+      final doc=html.parse(markup);
+      final frames=<Uri>{for(final s in found)if(youtubeId(s.uri)!=null)s.uri};
+      for(final node in doc.querySelectorAll('iframe[src],iframe[data-src],[data-video],[data-embed],[data-server-url],a[href]')){
+        final a=node.attributes;
+        final u=page.tryResolveSafe(a['data-video']??a['data-embed']??a['data-server-url']??a['data-src']??a['src']??a['href']);
+        if(u==null||u==page)continue;
+        final fmt=declaredFormat(u,'');
+        if(fmt!=null){direct.add(DeclaredVideoSource(u,fmt));continue;}
+        if(node.localName=='a'&&a['data-video']==null&&a['data-embed']==null&&a['data-server-url']==null)continue;
+        if(node.localName=='iframe'&&!RegExp(r'player|embed|video|stream|watch|/e/',caseSensitive:false).hasMatch(u.host+u.path))continue;
+        frames.add(u);
+      }
+      final extra=await Future.wait(frames.take(5).map((u)async{
+        try{
+          return await resolveVideo(client,u,nested:true).timeout(Duration(seconds:youtubeId(u)==null?7:25));
+        }catch(_){return <DeclaredVideoSource>[];}
+      }));
+      direct.addAll(extra.expand((e)=>e));
+    }else{
+      final ids=found.map((s)=>youtubeId(s.uri)).whereType<String>();
+      if(ids.isNotEmpty&&direct.isEmpty)return youtubeSources(ids.first);
     }
-    return direct;
+    final seen=<Uri>{};
+    return direct.where((s)=>seen.add(s.uri)).take(24).toList();
   }
   return [];
 }

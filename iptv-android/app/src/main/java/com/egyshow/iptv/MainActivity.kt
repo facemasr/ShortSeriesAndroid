@@ -827,7 +827,27 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    private fun openInEgyPlayer(c: Channel): Boolean {
+        val uri = android.net.Uri.Builder()
+            .scheme("egyplayer")
+            .authority("play")
+            .appendQueryParameter("url", c.url)
+            .appendQueryParameter("title", c.name)
+            .build()
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+            .setPackage("online.shortseris.shortseris_app")
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun play(c:Channel) {
+        if (openInEgyPlayer(c)) return
         try {
             if(!playerScreen) showPlayerScreen(c)
             player.stop()

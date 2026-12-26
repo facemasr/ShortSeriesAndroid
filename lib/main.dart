@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:app_links/app_links.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:dio/dio.dart';
@@ -35,6 +36,84 @@ part 'import_bridge_ui.dart';
 const apiUrl = 'https://shortseris.online/mobile-api/index.php';
 const appDisplayName = 'SHORT SERIES TV';
 final RouteObserver<PageRoute<dynamic>> appRouteObserver = RouteObserver<PageRoute<dynamic>>();
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
+
+/// Receives direct live-stream requests from EGYSHOW IPTV without changing
+/// the normal website playback flow.
+class EgyPlayerLinkBridge {
+  static final AppLinks _links = AppLinks();
+  static StreamSubscription<Uri>? _subscription;
+  static bool _started = false;
+
+  static Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    _subscription = _links.uriLinkStream.listen(
+      _open,
+      onError: (Object error) => debugPrint('EGY Player link error: $error'),
+    );
+    try {
+      final initial = await _links.getInitialLink();
+      if (initial != null) _open(initial);
+    } catch (error) {
+      debugPrint('EGY Player initial link error: $error');
+    }
+  }
+
+  static void _open(Uri uri) {
+    if (uri.scheme != 'egyplayer' || uri.host != 'play') return;
+    final streamUrl = (uri.queryParameters['url'] ?? '').trim();
+    final parsed = Uri.tryParse(streamUrl);
+    if (parsed == null ||
+        (parsed.scheme != 'http' && parsed.scheme != 'https')) {
+      debugPrint('EGY Player ignored an invalid stream URL');
+      return;
+    }
+
+    final title = (uri.queryParameters['title'] ?? 'Live TV').trim();
+    final headers = <String, String>{};
+    final rawHeaders = uri.queryParameters['headers'];
+    if (rawHeaders != null && rawHeaders.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawHeaders);
+        if (decoded is Map) {
+          const allowed = <String>{
+            'referer', 'origin', 'user-agent', 'authorization', 'cookie',
+            'accept', 'accept-language', 'range',
+          };
+          for (final entry in decoded.entries) {
+            final key = entry.key.toString().trim();
+            final value = entry.value?.toString().trim() ?? '';
+            if (allowed.contains(key.toLowerCase()) && value.isNotEmpty) {
+              headers[key] = value;
+            }
+          }
+        }
+      } catch (_) {
+        debugPrint('EGY Player ignored malformed stream headers');
+      }
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navigator = appNavigatorKey.currentState;
+      if (navigator == null) return;
+      navigator.push(
+        MaterialPageRoute<void>(
+          settings: const RouteSettings(name: '/egyplayer/iptv'),
+          builder: (_) => ProPlayerPage(
+            ownerType: 'tv',
+            ownerId: 0,
+            title: title.isEmpty ? 'Live TV' : title,
+            directUrl: streamUrl,
+            directHeaders: headers,
+          ),
+        ),
+      );
+    });
+  }
+}
+
 
 class AppPlaybackSession {
   static Player? _active;
@@ -146,6 +225,7 @@ Future<void> main() async {
   // Show the app UI first. Ads and cleanup are deliberately deferred so a
   // third-party SDK failure can never block the first frame.
   runApp(const ShortSerisApp());
+  unawaited(EgyPlayerLinkBridge.start());
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
     unawaited(_initializeAfterFirstFrame());
@@ -544,6 +624,7 @@ class ShortSerisApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: appDisplayName,
       debugShowCheckedModeBanner: false,
       navigatorObservers: [appRouteObserver],

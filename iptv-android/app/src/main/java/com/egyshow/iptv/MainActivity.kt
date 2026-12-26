@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var search: EditText
     private lateinit var filter: Spinner
+    private lateinit var categoryStrip: LinearLayout
     private lateinit var videoLayout: VLCVideoLayout
     private lateinit var player: MediaPlayer
     private lateinit var libVlc: LibVLC
@@ -111,6 +112,7 @@ class MainActivity : Activity() {
         content.addView(TextView(this).apply { text=if(appLanguage=="ar") "جارٍ تجهيز تجربة المشاهدة…" else "PREPARING YOUR VIEWING EXPERIENCE"; textSize=9f; letterSpacing=.08f; setTextColor(Color.rgb(145,151,166)); gravity=Gravity.CENTER; setPadding(0,dp(16),0,0) })
         root.addView(content,FrameLayout.LayoutParams(-1,-1))
         setContentView(root)
+        applyCairoFont(root)
     }
 
     private lateinit var mainRoot: View
@@ -199,7 +201,11 @@ class MainActivity : Activity() {
             }
             setPadding(dp(12),0,dp(12),0)
         }
-        root.addView(filter,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(10) })
+        filter.visibility=View.GONE
+        val categoryScroll=HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false; clipToPadding=false; setPadding(0,0,0,dp(4)) }
+        categoryStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        categoryScroll.addView(categoryStrip,HorizontalScrollView.LayoutParams(-2,dp(44)))
+        root.addView(categoryScroll,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
 
         status=TextView(this).apply {
             setTextColor(Color.rgb(153,169,191))
@@ -235,11 +241,14 @@ class MainActivity : Activity() {
 
         mainRoot=root
         setContentView(mainRoot)
+        applyCairoFont(mainRoot)
+        renderCategoryChips()
         search.addTextChangedListener(SimpleWatcher { refreshList() })
         filter.onItemSelectedListener=object: android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(p:android.widget.AdapterView<*>?) {}
             override fun onItemSelected(p:android.widget.AdapterView<*>?,v:View?,pos:Int,id:Long) {
                 selectedGroup=filter.selectedItem?.toString() ?: tr("all")
+                if(::categoryStrip.isInitialized) renderCategoryChips()
                 refreshList()
             }
         }
@@ -250,7 +259,10 @@ class MainActivity : Activity() {
             if(channelIndex in shown.indices) { val ch=shown[channelIndex]; current=channels.indexOf(ch); play(ch) }
         }
         list.setOnItemLongClickListener { _,_,position,_ ->
-            val ch=shown[position]
+            if(shown.size>4 && position==4) return@setOnItemLongClickListener true
+            val channelIndex=if(shown.size>4 && position>4) position-1 else position
+            if(channelIndex !in shown.indices) return@setOnItemLongClickListener true
+            val ch=shown[channelIndex]
             if(!favorites.add(ch.url)) favorites.remove(ch.url)
             getSharedPreferences("iptv",0).edit().putStringSet("favorites",favorites).apply()
             refreshList()
@@ -355,6 +367,7 @@ class MainActivity : Activity() {
         root.setOnClickListener { if(playerControlsVisible) scheduleHidePlayerControls() else revealPlayerControls() }
         videoLayout.setOnClickListener { if(playerControlsVisible) hidePlayerControls() else revealPlayerControls() }
         setContentView(root)
+        applyCairoFont(root)
         player.detachViews(); player.attachViews(videoLayout,null,false,false)
         player.setEventListener { event ->
             runOnUiThread {
@@ -613,6 +626,7 @@ class MainActivity : Activity() {
                         val groups=channels.map { it.group.ifBlank { tr("other") } }.distinct().sorted()
                         filter.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf(tr("all"),"★ "+tr("favorites"))+cats+groups)
                         selectedGroup=tr("all")
+                        renderCategoryChips()
                         status.text=if(appLanguage=="ar") "القائمة المحفوظة — ${channels.size} قناة" else "Saved playlist — ${channels.size} channels"
                         refreshList()
                     } else status.text=tr("load_error")+": ${e.message}"
@@ -664,6 +678,29 @@ class MainActivity : Activity() {
             listOf("kids","children","cartoon","طفل","أطفال","اطفال","كرتون").any { g.contains(it) } -> "kids"
             else -> ""
         }
+    }
+
+    private fun renderCategoryChips() {
+        if(!::categoryStrip.isInitialized || filter.adapter==null) return
+        categoryStrip.removeAllViews()
+        for(i in 0 until filter.adapter.count) {
+            val label=filter.adapter.getItem(i).toString()
+            val active=label==selectedGroup
+            val chip=TextView(this).apply {
+                text=label; textSize=11f; typeface=android.graphics.Typeface.create("sans-serif-medium",1)
+                setTextColor(if(active) Color.WHITE else Color.rgb(180,190,207)); gravity=Gravity.CENTER
+                setPadding(dp(16),0,dp(16),0)
+                background=GradientDrawable().apply { setColor(if(active) Color.rgb(190,28,49) else Color.rgb(23,31,46)); cornerRadius=dp(22).toFloat(); if(active) setStroke(dp(1),Color.rgb(244,75,91)) else setStroke(dp(1),Color.rgb(47,59,77)) }
+                isClickable=true; isFocusable=true; setOnClickListener { filter.setSelection(i); selectedGroup=label; renderCategoryChips(); refreshList() }
+            }
+            categoryStrip.addView(chip,LinearLayout.LayoutParams(-2,dp(36)).apply { marginEnd=dp(8) })
+        }
+    }
+
+    private fun cairoTypeface():android.graphics.Typeface = try { android.graphics.Typeface.createFromAsset(assets,"fonts/Cairo.ttf") } catch(_:Exception) { android.graphics.Typeface.create("sans-serif",0) }
+    private fun applyCairoFont(view:View) {
+        if(view is TextView) view.typeface=cairoTypeface()
+        if(view is ViewGroup) for(i in 0 until view.childCount) applyCairoFont(view.getChildAt(i))
     }
 
     private fun refreshList() {

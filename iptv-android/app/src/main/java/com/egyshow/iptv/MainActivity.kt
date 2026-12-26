@@ -178,7 +178,10 @@ class MainActivity : Activity() {
                 val parsed=parseM3u(text)
                 runOnUiThread {
                     channels.clear(); channels.addAll(parsed)
-                    val groups=listOf("الكل / All","★ المفضلة") + channels.map { it.group.ifBlank { "أخرى / Other" } }.distinct().sorted()
+                    val smartCategories=listOf("⚽ الرياضة","🎬 الأفلام والمسلسلات","📰 الأخبار","🧒 الأطفال")
+                    val availableCategories=smartCategories.filter { category -> channels.any { categoryFor(it.group)==category } }
+                    val rawGroups=channels.map { it.group.ifBlank { "أخرى / Other" } }.distinct().sorted()
+                    val groups=listOf("الكل / All","★ المفضلة") + availableCategories + rawGroups
                     filter.adapter=ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, groups)
                     selectedGroup="الكل / All"
                     status.text="تم تحميل ${channels.size} قناة"
@@ -203,6 +206,17 @@ class MainActivity : Activity() {
         return out
     }
 
+    private fun categoryFor(group:String):String {
+        val g=group.lowercase(Locale.ROOT)
+        return when {
+            listOf("sport","football","soccer","bein","ssc","رياض","مبار","كورة","كرة").any { g.contains(it) } -> "⚽ الرياضة"
+            listOf("movie","film","series","drama","cinema","مسلسل","أفلام","افلام","دراما","سينما").any { g.contains(it) } -> "🎬 الأفلام والمسلسلات"
+            listOf("news","اخبار","أخبار").any { g.contains(it) } -> "📰 الأخبار"
+            listOf("kids","children","cartoon","طفل","أطفال","اطفال","كرتون").any { g.contains(it) } -> "🧒 الأطفال"
+            else -> ""
+        }
+    }
+
     private fun refreshList() {
         if(!::list.isInitialized) return
         val q=search.text.toString().lowercase(Locale.ROOT)
@@ -213,6 +227,7 @@ class MainActivity : Activity() {
             val matchesGroup=when(selected) {
                 "★ المفضلة" -> favorites.contains(ch.url)
                 "الكل / All" -> true
+                "⚽ الرياضة","🎬 الأفلام والمسلسلات","📰 الأخبار","🧒 الأطفال" -> categoryFor(ch.group)==selected
                 else -> ch.group.ifBlank { "أخرى / Other" }==selected
             }
             matchesQuery && matchesGroup

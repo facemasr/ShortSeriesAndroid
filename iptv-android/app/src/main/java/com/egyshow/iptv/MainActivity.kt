@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.widget.*
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -52,6 +55,12 @@ class MainActivity : Activity() {
         header.addView(button("العربية / EN") { english=!english; refreshList() })
         header.addView(button("⚙") { editSource() })
         root.addView(header)
+        root.addView(adWebView("""
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0c1018;text-align:center">
+            <script>var atOptions={ 'key':'e221bdfd44d439c4b0cd8a3d93745882','format':'iframe','height':60,'width':468,'params':{} };</script>
+            <script data-cfasync="false" src="https://bancadeltempoidea.org/22/e221bdfd44d439c4b0cd8a3d93745882"></script>
+            </body></html>
+        """, 60))
         videoLayout = VLCVideoLayout(this)
         root.addView(videoLayout, LinearLayout.LayoutParams(-1,0, 1.25f))
         val controls = LinearLayout(this).apply { gravity=Gravity.CENTER }
@@ -59,6 +68,12 @@ class MainActivity : Activity() {
         controls.addView(button("إيقاف") { player.stop() })
         controls.addView(button("التالي ▶") { playRelative(1) })
         root.addView(controls)
+        root.addView(adWebView("""
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0c1018;text-align:center">
+            <script>var atOptions={ 'key':'220d0e40b38592136c3d8d9ff3111157','format':'iframe','height':50,'width':320,'params':{} };</script>
+            <script data-cfasync="false" src="https://bancadeltempoidea.org/22/220d0e40b38592136c3d8d9ff3111157"></script>
+            </body></html>
+        """, 50))
         status = TextView(this).apply { setTextColor(Color.LTGRAY); text="تحميل القنوات…"; setPadding(8,5,8,5) }
         root.addView(status)
         val row = LinearLayout(this)
@@ -69,6 +84,12 @@ class MainActivity : Activity() {
         root.addView(row)
         list = ListView(this).apply { dividerHeight=1; setBackgroundColor(Color.rgb(20,26,36)) }
         root.addView(list, LinearLayout.LayoutParams(-1,0,1f))
+        root.addView(adWebView("""
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0c1018;text-align:center">
+            <script async fetchpriority="high" data-cfasync="false" src="https://bancadeltempoidea.org/21/f2d83af2e65a70897bc7682d2a8aa66e"></script>
+            <div id="container-f2d83af2e65a70897bc7682d2a8aa66e"></div>
+            </body></html>
+        """, 100))
         setContentView(root)
         search.addTextChangedListener(SimpleWatcher { refreshList() })
         filter.onItemSelectedListener = object: android.widget.AdapterView.OnItemSelectedListener {
@@ -80,6 +101,46 @@ class MainActivity : Activity() {
     }
 
     private fun button(label:String, action:()->Unit) = Button(this).apply { text=label; textSize=12f; setOnClickListener { action() } }
+
+    // Adsterra creatives are displayed in isolated WebViews. Ad clicks open the
+    // device's default browser rather than navigating the IPTV app away.
+    private fun adWebView(html:String, heightDp:Int): WebView {
+        val web = WebView(this)
+        web.setBackgroundColor(Color.TRANSPARENT)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.settings.loadsImagesAutomatically = true
+        web.settings.javaScriptCanOpenWindowsAutomatically = false
+        web.settings.setSupportMultipleWindows(false)
+        web.settings.loadWithOverviewMode = true
+        web.settings.useWideViewPort = true
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                val target = request?.url ?: return false
+                val scheme = target.scheme?.lowercase(Locale.ROOT)
+                if (scheme == "http" || scheme == "https") {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, target)) } catch (_: Exception) {}
+                    return true
+                }
+                return scheme != "about" && scheme != "data"
+            }
+            @Suppress("DEPRECATION")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                if (url.isNullOrBlank()) return false
+                val uri = android.net.Uri.parse(url)
+                val scheme = uri.scheme?.lowercase(Locale.ROOT)
+                if (scheme == "http" || scheme == "https") {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, uri)) } catch (_: Exception) {}
+                    return true
+                }
+                return scheme != "about" && scheme != "data"
+            }
+        }
+        web.loadDataWithBaseURL("https://bancadeltempoidea.org/", html, "text/html", "UTF-8", null)
+        return web.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, (heightDp * resources.displayMetrics.density).toInt())
+        }
+    }
 
     private fun loadPlaylist() {
         status.text = "جارٍ تحميل قائمة القنوات…"

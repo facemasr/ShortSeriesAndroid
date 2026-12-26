@@ -38,7 +38,35 @@ class MainActivity : Activity() {
     private lateinit var libVlc: LibVLC
     private var current = -1
     private var playlistUrl = ""
-    private var english = false
+    private var appLanguage = "en"
+    private val languages = listOf("en","ar","fr","pt","es","de","it","tr","ru","hi","id","zh")
+    private val languageNames = listOf("English","العربية","Français","Português","Español","Deutsch","Italiano","Türkçe","Русский","हिन्दी","Bahasa Indonesia","中文")
+    private val adHandler = Handler(Looper.getMainLooper())
+    private var adCountdown = 15
+    private var adIntervalMinutes = 5
+    private var playerAdContainer: FrameLayout? = null
+    private var playerAdTimer: TextView? = null
+    private var playerAdWeb: WebView? = null
+    private var playerAdRunnable: Runnable? = null
+    private var adScheduleRunnable: Runnable? = null
+    private fun tr(key:String):String {
+        val data = mapOf(
+            "en" to listOf("Explore channels","Search channels or categories…","No matching channels","Live TV","Close"),
+            "ar" to listOf("استكشف القنوات","ابحث عن قناة أو قسم…","لا توجد نتائج مطابقة","البث المباشر","إغلاق"),
+            "fr" to listOf("Explorer les chaînes","Rechercher des chaînes ou catégories…","Aucun résultat","TV en direct","Fermer"),
+            "pt" to listOf("Explorar canais","Pesquisar canais ou categorias…","Nenhum resultado","TV ao vivo","Fechar"),
+            "es" to listOf("Explorar canales","Buscar canales o categorías…","Sin resultados","TV en vivo","Cerrar"),
+            "de" to listOf("Kanäle entdecken","Kanäle oder Kategorien suchen…","Keine Treffer","Live-TV","Schließen"),
+            "it" to listOf("Esplora canali","Cerca canali o categorie…","Nessun risultato","TV in diretta","Chiudi"),
+            "tr" to listOf("Kanalları keşfet","Kanal veya kategori ara…","Sonuç bulunamadı","Canlı TV","Kapat"),
+            "ru" to listOf("Обзор каналов","Поиск каналов или категорий…","Ничего не найдено","Прямой эфир","Закрыть"),
+            "hi" to listOf("चैनल देखें","चैनल या श्रेणी खोजें…","कोई परिणाम नहीं","लाइव टीवी","बंद करें"),
+            "id" to listOf("Jelajahi saluran","Cari saluran atau kategori…","Tidak ada hasil","TV Langsung","Tutup"),
+            "zh" to listOf("浏览频道","搜索频道或分类…","没有匹配结果","直播电视","关闭")
+        )
+        val index=when(key) { "explore"->0; "search"->1; "empty"->2; "live"->3; else->4 }
+        return data[appLanguage]?.get(index) ?: data["en"]!![index]
+    }
     private val logoCache = ConcurrentHashMap<String, Bitmap>()
     private val loadingLogos = ConcurrentHashMap.newKeySet<String>()
     private fun dp(v:Int)=(v * resources.displayMetrics.density).toInt()
@@ -51,6 +79,8 @@ class MainActivity : Activity() {
         val prefs = getSharedPreferences("iptv", MODE_PRIVATE)
         playlistUrl = prefs.getString("playlist", defaultPlaylist) ?: defaultPlaylist
         favorites.addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet())
+        appLanguage = prefs.getString("language","en") ?: "en"
+        adIntervalMinutes = prefs.getInt("ad_interval",5)
         libVlc = LibVLC(this, arrayListOf("--network-caching=1500", "--no-video-title-show"))
         player = MediaPlayer(libVlc)
         buildUi()
@@ -71,10 +101,10 @@ class MainActivity : Activity() {
         brandText.addView(TextView(this).apply { text="EGYSHOW"; textSize=21f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
         brandText.addView(TextView(this).apply { text="IPTV • LIVE TV"; textSize=10f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(235,65,77)) })
         brand.addView(brandText); header.addView(brand,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(button("EN / ع") { english=!english; refreshList() }); header.addView(button("⚙") { editSource() }); root.addView(header)
+        header.addView(button("🌐 " + appLanguage.uppercase(Locale.ROOT)) { chooseLanguage() }); header.addView(button("⚙") { editSource() }); root.addView(header)
         root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script>var atOptions={ 'key':'e221bdfd44d439c4b0cd8a3d93745882','format':'iframe','height':60,'width':468,'params':{} };</script><script data-cfasync="false" src="https://bancadeltempoidea.org/22/e221bdfd44d439c4b0cd8a3d93745882"></script></body></html>""",60))
-        root.addView(TextView(this).apply { text="استكشف القنوات"; textSize=19f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(dp(2),dp(12),0,dp(8)) })
-        search=EditText(this).apply { hint="ابحث عن قناة أو قسم…"; setSingleLine(true); textSize=14f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(145,155,170)); imeOptions=EditorInfo.IME_ACTION_SEARCH; setPadding(dp(14),0,dp(14),0); background=rounded(Color.rgb(25,34,49),14) }
+        root.addView(TextView(this).apply { text=tr("explore"); textSize=19f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(dp(2),dp(12),0,dp(8)) })
+        search=EditText(this).apply { hint=tr("search"); setSingleLine(true); textSize=14f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(145,155,170)); imeOptions=EditorInfo.IME_ACTION_SEARCH; setPadding(dp(14),0,dp(14),0); background=rounded(Color.rgb(25,34,49),14) }
         root.addView(search,LinearLayout.LayoutParams(-1,dp(50)))
         filter=Spinner(this); filter.background=rounded(Color.rgb(25,34,49),12)
         root.addView(filter,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(9); bottomMargin=dp(6) })
@@ -100,7 +130,13 @@ class MainActivity : Activity() {
         top.addView(TextView(this).apply { text=channel.name; textSize=16f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity=Gravity.CENTER; maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END },LinearLayout.LayoutParams(0,dp(48),1f))
         top.addView(button("⛶") { toggleFullscreen() }); root.addView(top)
         videoLayout=VLCVideoLayout(this); videoLayout.setBackgroundColor(Color.BLACK)
-        root.addView(videoLayout,LinearLayout.LayoutParams(-1,0,1f))
+        val videoFrame=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        videoFrame.addView(videoLayout,FrameLayout.LayoutParams(-1,-1))
+        playerAdContainer=FrameLayout(this).apply { background=cardBg(Color.rgb(17,22,35)); elevation=dp(12).toFloat(); visibility=View.GONE }
+        videoFrame.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(76),Gravity.TOP))
+        root.addView(videoFrame,LinearLayout.LayoutParams(-1,0,1f))
+        buildPlayerAd()
+        schedulePlayerAd()
         val now=TextView(this).apply { text="● LIVE  |  ${channel.name}"; textSize=12f; setTextColor(Color.rgb(239,65,78)); setPadding(dp(4),dp(8),dp(4),dp(5)) }; root.addView(now)
         val controls=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
         controls.addView(button("⏮") { playRelative(-1) })
@@ -111,13 +147,12 @@ class MainActivity : Activity() {
         options.addView(button("طولي") { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT })
         options.addView(button("عرضي") { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE })
         options.addView(button("ملء الشاشة") { toggleFullscreen() }); root.addView(options)
-        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#05080d;text-align:center"><script>var atOptions={ 'key':'220d0e40b38592136c3d8d9ff3111157','format':'iframe','height':50,'width':320,'params':{} };</script><script data-cfasync="false" src="https://bancadeltempoidea.org/22/220d0e40b38592136c3d8d9ff3111157"></script></body></html>""",50))
         setContentView(root); player.detachViews(); player.attachViews(videoLayout,null,false,false)
     }
 
     private fun closePlayer() {
         if(::player.isInitialized) { player.stop(); player.detachViews() }
-        playerScreen=false; isFullscreen=false; window.decorView.systemUiVisibility=0
+        playerScreen=false; isFullscreen=false; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
         requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         setContentView(mainRoot); refreshList()
     }
@@ -125,6 +160,57 @@ class MainActivity : Activity() {
     private fun toggleFullscreen() {
         isFullscreen=!isFullscreen
         window.decorView.systemUiVisibility=if(isFullscreen) (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN) else 0
+        playerAdContainer?.visibility=if(isFullscreen) View.GONE else View.VISIBLE
+    }
+    private fun chooseLanguage() {
+        val index=languages.indexOf(appLanguage).coerceAtLeast(0)
+        AlertDialog.Builder(this).setTitle("Choose language / اختر اللغة")
+            .setSingleChoiceItems(languageNames.toTypedArray(),index) { dialog,which ->
+                appLanguage=languages[which]
+                getSharedPreferences("iptv",0).edit().putString("language",appLanguage).apply()
+                dialog.dismiss(); recreate()
+            }.setNegativeButton(tr("close"),null).show()
+    }
+    private fun buildPlayerAd() {
+        val box=playerAdContainer ?: return
+        val row=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(dp(8),dp(4),dp(5),dp(4)) }
+        row.addView(TextView(this).apply { text="AD"; setTextColor(Color.WHITE); textSize=10f; gravity=Gravity.CENTER; background=rounded(Color.rgb(220,30,48),7) },LinearLayout.LayoutParams(dp(28),dp(24)))
+        playerAdWeb=adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#111623;text-align:center"><script>var atOptions={ 'key':'220d0e40b38592136c3d8d9ff3111157','format':'iframe','height':50,'width':320,'params':{} };</script><script data-cfasync="false" src="https://bancadeltempoidea.org/22/220d0e40b38592136c3d8d9ff3111157"></script></body></html>""",50)
+        row.addView(playerAdWeb,LinearLayout.LayoutParams(0,dp(55),1f))
+        val controls=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
+        playerAdTimer=TextView(this).apply { text="15s"; textSize=10f; setTextColor(Color.WHITE); gravity=Gravity.CENTER }
+        controls.addView(playerAdTimer)
+        controls.addView(button("✕") { hidePlayerAd() })
+        row.addView(controls,LinearLayout.LayoutParams(dp(42),-1))
+        box.addView(row,FrameLayout.LayoutParams(-1,-1))
+    }
+    private fun showPlayerAd() {
+        if(!playerScreen || isFullscreen || playerAdContainer==null) return
+        playerAdContainer?.visibility=View.VISIBLE
+        adCountdown=15; playerAdTimer?.text="15s"
+        playerAdRunnable=object:Runnable { override fun run() {
+            adCountdown--
+            if(adCountdown<=0) hidePlayerAd()
+            else { playerAdTimer?.text=adCountdown.toString()+"s"; adHandler.postDelayed(this,1000) }
+        } }
+        adHandler.postDelayed(playerAdRunnable!!,1000)
+    }
+    private fun hidePlayerAd() {
+        playerAdRunnable?.let { adHandler.removeCallbacks(it) }; playerAdRunnable=null
+        playerAdContainer?.visibility=View.GONE
+    }
+    private fun schedulePlayerAd() {
+        adScheduleRunnable?.let { adHandler.removeCallbacks(it) }
+        adScheduleRunnable=object:Runnable { override fun run() {
+            if(playerScreen && !isFullscreen) showPlayerAd()
+            adHandler.postDelayed(this,adIntervalMinutes*60_000L)
+        } }
+        adHandler.postDelayed(adScheduleRunnable!!,1000)
+    }
+    private fun stopPlayerAdTimers() {
+        playerAdRunnable?.let { adHandler.removeCallbacks(it) }
+        adScheduleRunnable?.let { adHandler.removeCallbacks(it) }
+        playerAdRunnable=null; adScheduleRunnable=null
     }
     private fun button(label:String, action:()->Unit) = Button(this).apply { text=label; textSize=12f; setOnClickListener { action() } }
 
@@ -272,7 +358,7 @@ class MainActivity : Activity() {
                 return card
             }
         }
-        status.text=if(shown.isEmpty()) "لا توجد نتائج مطابقة — جرّب كلمة بحث أخرى" else shown.size.toString()+" نتيجة من "+channels.size+" قناة"
+        status.text=if(shown.isEmpty()) tr("empty") else shown.size.toString()+" / "+channels.size+" channels"
     }
 
     private fun loadChannelLogo(url:String, image:ImageView, fallback:View) {
@@ -322,7 +408,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if(playerScreen) closePlayer() else super.onBackPressed() }
 
-    override fun onDestroy() { if(::player.isInitialized) { player.stop(); player.detachViews(); player.release() }; if(::libVlc.isInitialized) libVlc.release(); super.onDestroy() }
+    override fun onDestroy() { stopPlayerAdTimers(); playerAdWeb?.destroy(); if(::player.isInitialized) { player.stop(); player.detachViews(); player.release() }; if(::libVlc.isInitialized) libVlc.release(); super.onDestroy() }
 }
 
 class SimpleWatcher(val changed:()->Unit) : android.text.TextWatcher {

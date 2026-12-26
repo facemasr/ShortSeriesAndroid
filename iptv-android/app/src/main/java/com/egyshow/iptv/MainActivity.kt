@@ -160,7 +160,8 @@ class MainActivity : Activity() {
         header.addView(playerButton("⚙",false) { editSource() },LinearLayout.LayoutParams(dp(44),dp(44)))
         root.addView(header)
 
-
+        // Keep the original top Adsterra banner exactly in its original position.
+        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script>var atOptions={ 'key':'e221bdfd44d439c4b0cd8a3d93745882','format':'iframe','height':60,'width':468,'params':{} };</script><script data-cfasync="false" src="https://bancadeltempoidea.org/22/e221bdfd44d439c4b0cd8a3d93745882"></script></body></html>""",60),LinearLayout.LayoutParams(-1,dp(60)).apply { bottomMargin=dp(14) })
 
         root.addView(TextView(this).apply {
             text=tr("explore")
@@ -299,6 +300,33 @@ class MainActivity : Activity() {
         playerVideoFrame=FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(videoLayout,FrameLayout.LayoutParams(-1,-1)) }
         root.addView(playerVideoFrame,FrameLayout.LayoutParams(-1,-1))
 
+        // Subtle EGYSHOW LIVE watermark blended over the live picture.
+        val watermark=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            gravity=Gravity.CENTER
+            alpha=0.23f
+            isClickable=false
+            isFocusable=false
+            setPadding(dp(14),dp(7),dp(14),dp(7))
+            background=GradientDrawable().apply { setColor(0x33000000); cornerRadius=dp(10).toFloat(); setStroke(dp(1),0x22FFFFFF) }
+            addView(TextView(this@MainActivity).apply {
+                text="EGYSHOW"
+                textSize=19f
+                letterSpacing=0.12f
+                typeface=android.graphics.Typeface.create("sans-serif-black",1)
+                setTextColor(Color.WHITE)
+            })
+            addView(TextView(this@MainActivity).apply {
+                text=" LIVE"
+                textSize=11f
+                letterSpacing=0.10f
+                typeface=android.graphics.Typeface.create("sans-serif-black",1)
+                setTextColor(Color.rgb(255,55,75))
+                setPadding(dp(5),dp(3),0,0)
+            })
+        }
+        root.addView(watermark,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
+
         val loading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; background=rounded(0xB8000000.toInt(),20); setPadding(dp(24),dp(20),dp(24),dp(20)) }
         loading.addView(ProgressBar(this).apply { indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.rgb(238,35,55)) },LinearLayout.LayoutParams(dp(38),dp(38)).apply { gravity=Gravity.CENTER })
         loading.addView(TextView(this).apply { text=if(appLanguage=="ar") "جارٍ الاتصال بالبث…" else "CONNECTING TO STREAM…"; textSize=11f; setTextColor(Color.WHITE); gravity=Gravity.CENTER; setPadding(0,dp(12),0,0); typeface=android.graphics.Typeface.create("sans-serif-medium",0) })
@@ -306,7 +334,7 @@ class MainActivity : Activity() {
         root.addView(loading,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
 
         playerAdContainer=FrameLayout(this).apply { background=rounded(0xF0101420.toInt(),16); visibility=View.GONE; elevation=dp(16).toFloat() }
-        root.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(72),Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { leftMargin=dp(12); rightMargin=dp(12); topMargin=dp(14) })
+        root.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(72),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { leftMargin=dp(12); rightMargin=dp(12); bottomMargin=dp(116) })
         buildPlayerAd()
 
         // Premium floating top bar: channel identity and a single close action.
@@ -354,14 +382,15 @@ class MainActivity : Activity() {
         dock.addView(timeline,LinearLayout.LayoutParams(-1,dp(28)))
 
         val row=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL; setPadding(0,dp(5),0,0) }
-        row.addView(playerIconButton("↶","Rewind 10 seconds") { seekPlayer(-10000L); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
+        row.addView(playerIconButton("⏮","Previous channel") { playRelative(-1); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(50),0.9f))
         val playPauseControl=playerIconButton("Ⅱ","Pause or play") { if(player.isPlaying) { player.pause(); playPauseControlText?.text="▶" } else { player.play(); playPauseControlText?.text="Ⅱ" }; revealPlayerControls() }
         playPauseControlText=playPauseControl
-        row.addView(playPauseControl,LinearLayout.LayoutParams(0,dp(48),1.25f))
-        row.addView(playerIconButton("↷","Forward 10 seconds") { seekPlayer(10000L); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
-        row.addView(playerIconButton("☷","Audio and subtitles") { showTrackOptions(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
-        row.addView(playerIconButton("⚙","Settings") { showPlayerSettings(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
-        row.addView(playerIconButton("⛶","Fullscreen") { toggleFullscreen(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
+        row.addView(playPauseControl,LinearLayout.LayoutParams(0,dp(50),1.2f))
+        row.addView(playerIconButton("⏭","Next channel") { playRelative(1); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(50),0.9f))
+        row.addView(playerIconButton("▣","Picture size") { resizeVideo(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(50),0.9f))
+        row.addView(playerIconButton("♫","Audio and subtitles") { showTrackOptions(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(50),0.9f))
+        row.addView(playerIconButton("⚙","Player settings") { showPlayerSettings(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(50),0.9f))
+        row.addView(playerIconButton("⛶","Fullscreen") { toggleFullscreen(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(50),0.9f))
         dock.addView(row)
         val dockWrap=FrameLayout(this)
         dockWrap.addView(dock,FrameLayout.LayoutParams(-1,-2))
@@ -453,15 +482,18 @@ class MainActivity : Activity() {
     }
 
     private fun showPlayerSettings() {
-        val items=if(appLanguage=="ar") arrayOf("ملء الشاشة","تدوير أفقي","تدوير رأسي","إعدادات قائمة القنوات")
-            else arrayOf("Fullscreen","Landscape orientation","Portrait orientation","Playlist settings")
+        val items=if(appLanguage=="ar") arrayOf("ملء الشاشة","تدوير أفقي","تدوير رأسي","ملاءمة الصورة","ملء الشاشة بدون قص","الحجم الأصلي","إعدادات قائمة القنوات")
+            else arrayOf("Fullscreen","Landscape orientation","Portrait orientation","Fit video","Fill screen","Original size","Playlist settings")
         AlertDialog.Builder(this).setTitle(if(appLanguage=="ar") "إعدادات المشغّل" else "Player settings")
             .setItems(items) { _,which ->
                 when(which) {
                     0 -> if(!isFullscreen) toggleFullscreen()
                     1 -> requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                     2 -> requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    3 -> editSource()
+                    3 -> { videoResizeMode=0; videoLayout.scaleX=1f; videoLayout.scaleY=1f }
+                    4 -> { videoResizeMode=1; videoLayout.scaleX=1.06f; videoLayout.scaleY=1.06f }
+                    5 -> { videoResizeMode=2; videoLayout.scaleX=1f; videoLayout.scaleY=1f }
+                    6 -> editSource()
                 }
             }.show()
     }

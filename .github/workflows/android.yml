@@ -117,7 +117,7 @@ jobs:
                       <data android:scheme="egyplayer" android:host="play"/>
                   </intent-filter>'''
               s, count = re.subn(
-                  r'(<activity\\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>)',
+                  r'(<activity\b[^>]*>)',
                   r'\\1' + deep_link_filter,
                   s,
                   count=1,

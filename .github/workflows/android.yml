@@ -74,6 +74,10 @@ jobs:
           g, count = release_pattern.subn(patch_release, g, count=1)
           if count == 0:
               raise SystemExit("Could not find Android release buildType")
+          # Android Lint's detector crashes in the hosted AGP environment.
+          # Keep Flutter analysis and compilation; skip release Lint checks only.
+          if "lint {" not in g:
+              g += '\n\nandroid {\n    lint {\n        checkReleaseBuilds = false\n        abortOnError = false\n    }\n}\n'
           app_gradle.write_text(g)
 
           rules = [

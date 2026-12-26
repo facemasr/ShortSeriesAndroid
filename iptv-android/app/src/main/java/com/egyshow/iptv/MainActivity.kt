@@ -25,7 +25,7 @@ class MainActivity : Activity() {
     private val channels = mutableListOf<Channel>()
     private val shown = mutableListOf<Channel>()
     private val favorites = mutableSetOf<String>()
-    private lateinit var list: ListView
+    private lateinit var list: GridView
     private lateinit var status: TextView
     private lateinit var search: EditText
     private lateinit var filter: Spinner
@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private var current = -1
     private var playlistUrl = ""
     private var english = false
+    private fun dp(v:Int)=(v * resources.displayMetrics.density).toInt()
+    private fun cardBg(color:Int)=android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius=dp(14).toFloat(); setStroke(dp(1),Color.rgb(43,57,76)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,7 +84,7 @@ class MainActivity : Activity() {
         filter = Spinner(this)
         row.addView(filter, LinearLayout.LayoutParams(190,56))
         root.addView(row)
-        list = ListView(this).apply { dividerHeight=1; setBackgroundColor(Color.rgb(20,26,36)) }
+        list = GridView(this).apply { numColumns=2; horizontalSpacing=dp(10); verticalSpacing=dp(10); stretchMode=GridView.STRETCH_COLUMN_WIDTH; selector=android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); setPadding(8,8,8,8) }
         root.addView(list, LinearLayout.LayoutParams(-1,0,1f))
         root.addView(adWebView("""
             <html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0c1018;text-align:center">
@@ -183,11 +185,40 @@ class MainActivity : Activity() {
         shown.clear()
         shown.addAll(channels.filter { c ->
             val matchesQuery=c.name.lowercase(Locale.ROOT).contains(q) || c.group.lowercase(Locale.ROOT).contains(q)
-            val matchesGroup= when(selected) { "★ المفضلة" -> favorites.contains(c.url); "الكل / All" -> true; else -> c.group.ifBlank { "Other" }==selected }
+            val matchesGroup=when(selected) { "★ المفضلة" -> favorites.contains(c.url); "الكل / All" -> true; else -> c.group.ifBlank { "Other" }==selected }
             matchesQuery && matchesGroup
         })
-        list.adapter=ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map { (if(favorites.contains(it.url)) "★ " else "") + it.name + if(it.group.isNotBlank()) "  •  ${it.group}" else "" }.also { })
-        status.text="${shown.size} / ${channels.size} قناة — ضغط مطوّل لإضافة/حذف المفضلة"
+        list.adapter=object:BaseAdapter() {
+            override fun getCount()=shown.size
+            override fun getItem(position:Int)=shown[position]
+            override fun getItemId(position:Int)=position.toLong()
+            override fun getView(position:Int, convertView:View?, parent:android.view.ViewGroup?):View {
+                val c=shown[position]
+                val selected=channels.getOrNull(current)?.url==c.url
+                val card=LinearLayout(this@MainActivity).apply {
+                    orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
+                    setPadding(dp(10),dp(10),dp(10),dp(10)); minimumHeight=dp(132)
+                    background=cardBg(if(selected) Color.rgb(62,30,42) else Color.rgb(20,28,42))
+                }
+                val logo=TextView(this@MainActivity).apply {
+                    text=c.name.take(1).uppercase(Locale.ROOT); textSize=27f; typeface=android.graphics.Typeface.DEFAULT_BOLD
+                    gravity=Gravity.CENTER; setTextColor(Color.WHITE)
+                    background=android.graphics.drawable.GradientDrawable().apply { setColor(Color.rgb(43,58,80)); cornerRadius=dp(18).toFloat() }
+                }
+                card.addView(logo,LinearLayout.LayoutParams(dp(62),dp(62)))
+                card.addView(TextView(this@MainActivity).apply {
+                    text=c.name; textSize=13f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
+                    gravity=Gravity.CENTER; maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
+                    setPadding(0,dp(8),0,dp(3))
+                })
+                card.addView(TextView(this@MainActivity).apply {
+                    text=if(c.group.isBlank()) "قناة مباشرة" else c.group; textSize=10f
+                    setTextColor(Color.LTGRAY); gravity=Gravity.CENTER; maxLines=1
+                })
+                return card
+            }
+        }
+        status.text=shown.size.toString()+" / "+channels.size+" قناة — اضغط على البطاقة للتشغيل"
     }
 
     private fun play(c:Channel) {

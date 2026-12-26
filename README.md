@@ -72,3 +72,8 @@ After installing ShortSeris **v5.8.0 App Control Center**, the website admin can
 - Native app ads for Home, Details, Player and TV
 
 Admin path: `/admin/app-control`
+
+
+## EGY Player IPTV handoff
+
+The existing in-app `ProPlayerPage` accepts validated `egyplayer://play` stream links. EGYSHOW IPTV opens supported HTTP(S) channel URLs in this player when the EGY Player app build is installed; the IPTV app retains its built-in LibVLC fallback when it is not installed.

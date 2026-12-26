@@ -4,12 +4,16 @@ class ProPlayerPage extends StatefulWidget {
   final String ownerType;
   final int ownerId;
   final String title;
+  final String? directUrl;
+  final Map<String, String> directHeaders;
 
   const ProPlayerPage({
     super.key,
     required this.ownerType,
     required this.ownerId,
     required this.title,
+    this.directUrl,
+    this.directHeaders = const <String, String>{},
   });
 
   @override
@@ -345,6 +349,50 @@ class _ProPlayerPageState extends State<ProPlayerPage> with RouteAware, WidgetsB
     });
 
     try {
+      final directStream = (widget.directUrl ?? '').trim();
+      if (directStream.isNotEmpty) {
+        final parsed = Uri.tryParse(directStream);
+        if (parsed == null ||
+            (parsed.scheme != 'http' && parsed.scheme != 'https')) {
+          throw Exception(Api.I.ar ? 'رابط البث غير صالح' : 'Invalid stream URL');
+        }
+        ownerType = 'tv';
+        ownerId = 0;
+        title = widget.title.trim().isEmpty ? 'Live TV' : widget.title.trim();
+        sources = <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': -1,
+            'label': Api.I.ar ? 'بث مباشر' : 'Live stream',
+            'source_type': 'iptv',
+            'url': directStream,
+            'headers': widget.directHeaders,
+          },
+        ];
+        subtitles = <Map<String, dynamic>>[];
+        recommendations = <Map<String, dynamic>>[];
+        contextData = <String, dynamic>{
+          'media': <String, dynamic>{'title': title, 'original_title': title},
+        };
+        playerSettings = <String, dynamic>{
+          'resume_enabled': false,
+          'autoplay_next': false,
+          'show_episode_list': false,
+        };
+        currentSource = 0;
+        currentSubtitle = -1;
+        autoplayNext = false;
+        failedSources.clear();
+        refreshAttemptedSources.clear();
+        await _openSource(0);
+        if (mounted) {
+          setState(() {
+            loading = false;
+            transitioning = false;
+          });
+        }
+        return;
+      }
+
       await OfflineDownloads.I.releasePlayback(_offlinePlaybackPath);
       _offlinePlaybackPath=null;
       offlineAvailable=await OfflineDownloads.I.has(type,id);

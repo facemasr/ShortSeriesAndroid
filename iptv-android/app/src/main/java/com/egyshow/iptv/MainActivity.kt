@@ -245,105 +245,147 @@ class MainActivity : Activity() {
     private var playerOptions: View? = null
     private var playerVideoHeight = 0
 
+    private var playerSeekBar: SeekBar? = null
+    private var playerTimeLabel: TextView? = null
+    private val playerUiHandler = Handler(Looper.getMainLooper())
+    private var playerProgressRunnable: Runnable? = null
+
     private fun showPlayerScreen(channel:Channel) {
         playerScreen=true
-        val root=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(7,10,16))
-            layoutDirection=if(appLanguage=="ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
-            setPadding(dp(12),dp(8),dp(12),dp(10))
-        }
-        val top=LinearLayout(this).apply {
-            gravity=Gravity.CENTER_VERTICAL
-            setPadding(0,0,0,dp(8))
-        }
-        val back=playerButton("‹  "+tr("channels"), false) { closePlayer() }
-        top.addView(back,LinearLayout.LayoutParams(dp(112),dp(42)))
-        val title=TextView(this).apply {
-            text=channel.name
-            textSize=15f
-            typeface=android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            gravity=Gravity.CENTER
-            maxLines=1
-            ellipsize=android.text.TextUtils.TruncateAt.END
-            setPadding(dp(8),0,dp(8),0)
-        }
-        top.addView(title,LinearLayout.LayoutParams(0,dp(42),1f))
-        top.addView(playerButton("⛶", false) { toggleFullscreen() },LinearLayout.LayoutParams(dp(46),dp(42)))
-        playerHeader=top
-        root.addView(top)
-
-        val videoFrame=FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            background=GradientDrawable().apply {
-                setColor(Color.BLACK)
-                cornerRadius=dp(12).toFloat()
-                setStroke(dp(1),Color.rgb(48,57,72))
-            }
-            clipToOutline=true
-        }
+        isFullscreen=true
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+        val root=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         videoLayout=VLCVideoLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        videoFrame.addView(videoLayout,FrameLayout.LayoutParams(-1,-1))
-        playerAdContainer=FrameLayout(this).apply {
-            background=cardBg(Color.rgb(18,24,37))
-            elevation=dp(8).toFloat()
-            visibility=View.GONE
+        playerVideoFrame=FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(videoLayout,FrameLayout.LayoutParams(-1,-1))
         }
-        videoFrame.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(68),Gravity.TOP))
-        playerVideoFrame=videoFrame
-        playerVideoHeight=((resources.displayMetrics.widthPixels-dp(24))*9f/16f).toInt()
-        root.addView(videoFrame,LinearLayout.LayoutParams(-1,playerVideoHeight).apply { bottomMargin=dp(12) })
+        root.addView(playerVideoFrame,FrameLayout.LayoutParams(-1,-1))
+        playerAdContainer=FrameLayout(this).apply { background=rounded(Color.rgb(15,15,15),4); visibility=View.GONE }
+        root.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(68),Gravity.TOP))
         buildPlayerAd()
-        schedulePlayerAd()
 
-        val info=LinearLayout(this).apply {
+        val bottom=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setPadding(dp(4),dp(2),dp(4),dp(10))
-        }
-        info.addView(TextView(this).apply {
-            text="● "+tr("live_now")
-            textSize=10f
-            typeface=android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(244,65,82))
-        })
-        info.addView(TextView(this).apply {
-            text=channel.name
-            textSize=17f
-            typeface=android.graphics.Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE)
-            maxLines=2
-            ellipsize=android.text.TextUtils.TruncateAt.END
-            setPadding(0,dp(3),0,0)
-        })
-        playerInfo=info
-        root.addView(info)
-
-        val controls=LinearLayout(this).apply {
             gravity=Gravity.CENTER
-            orientation=LinearLayout.HORIZONTAL
+            setPadding(dp(12),dp(8),dp(12),dp(7))
+            background=android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(0xDD000000.toInt(),0x99000000.toInt(),Color.TRANSPARENT))
         }
-        controls.addView(playerButton("⏮",false) { playRelative(-1) },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
-        controls.addView(playerButton("■  "+tr("stop"),false) { player.stop(); Toast.makeText(this@MainActivity,tr("stop"),Toast.LENGTH_SHORT).show() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
-        controls.addView(playerButton("▶  / Ⅱ",true) { if(player.isPlaying) player.pause() else player.play() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
-        controls.addView(playerButton("⏭",false) { playRelative(1) },LinearLayout.LayoutParams(0,dp(48),1f))
-        playerControls=controls
-        root.addView(controls)
-
-        val options=LinearLayout(this).apply {
-            gravity=Gravity.CENTER
-            orientation=LinearLayout.HORIZONTAL
-            setPadding(0,dp(10),0,0)
+        val actions=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
+        fun action(symbol:String, label:String, callback:()->Unit):TextView {
+            return TextView(this).apply {
+                text=symbol
+                contentDescription=label
+                textSize=27f
+                gravity=Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setPadding(dp(3),dp(7),dp(3),dp(7))
+                isClickable=true
+                isFocusable=true
+                setOnClickListener { callback() }
+            }
         }
-        options.addView(playerButton(tr("portrait"),false) { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
-        options.addView(playerButton(tr("landscape"),false) { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
-        options.addView(playerButton(tr("fullscreen"),true) { toggleFullscreen() },LinearLayout.LayoutParams(0,dp(42),1f))
-        playerOptions=options
-        root.addView(options)
+        actions.addView(action("↶","Rewind 10 seconds") { seekPlayer(-10000L) },LinearLayout.LayoutParams(0,dp(58),1f))
+        actions.addView(action(if(player.isPlaying) "Ⅱ" else "▶","Play or pause") { if(player.isPlaying) player.pause() else player.play() },LinearLayout.LayoutParams(0,dp(58),1.1f))
+        actions.addView(action("↷","Forward 10 seconds") { seekPlayer(10000L) },LinearLayout.LayoutParams(0,dp(58),1f))
+        actions.addView(action("▣","Cast") {
+            try { startActivity(Intent("android.settings.CAST_SETTINGS")) }
+            catch (_:Exception) { Toast.makeText(this,"Casting is unavailable on this device",Toast.LENGTH_SHORT).show() }
+        },LinearLayout.LayoutParams(0,dp(58),1f))
+        actions.addView(action("☷","Audio and subtitles") { showTrackOptions() },LinearLayout.LayoutParams(0,dp(58),1f))
+        actions.addView(action("⚙","Settings") { showPlayerSettings() },LinearLayout.LayoutParams(0,dp(58),1f))
+        actions.addView(action("▣","Resize video") { resizeVideo() },LinearLayout.LayoutParams(0,dp(58),1f))
+        actions.addView(action("⛶","Fullscreen") { toggleFullscreen() },LinearLayout.LayoutParams(0,dp(58),1f))
+        bottom.addView(actions,LinearLayout.LayoutParams(-1,dp(60)))
 
+        val seekRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        playerTimeLabel=TextView(this).apply { text="LIVE"; textSize=10f; setTextColor(Color.LTGRAY); gravity=Gravity.CENTER }
+        seekRow.addView(playerTimeLabel,LinearLayout.LayoutParams(dp(40),dp(28)))
+        playerSeekBar=SeekBar(this).apply {
+            max=1000
+            progressTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
+            thumbTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
+            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(0x66FFFFFF)
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean) {}
+                override fun onStartTrackingTouch(bar:SeekBar?) {}
+                override fun onStopTrackingTouch(bar:SeekBar?) {
+                    val length=player.length
+                    if(length>0L && bar!=null) player.time=(length*bar.progress/1000).toLong()
+                }
+            })
+        }
+        seekRow.addView(playerSeekBar,LinearLayout.LayoutParams(0,dp(30),1f))
+        seekRow.addView(TextView(this).apply { text="LIVE"; textSize=10f; setTextColor(Color.LTGRAY); gravity=Gravity.CENTER },LinearLayout.LayoutParams(dp(40),dp(28)))
+        bottom.addView(seekRow,LinearLayout.LayoutParams(-1,dp(32)))
+        root.addView(bottom,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
+        playerControls=bottom
+        playerHeader=null; playerInfo=null; playerOptions=null
         setContentView(root)
         player.detachViews()
         player.attachViews(videoLayout,null,false,false)
+        startProgressUpdates()
+        schedulePlayerAd()
+    }
+
+    private fun seekPlayer(delta:Long) {
+        val length=player.length
+        if(length<=0L) {
+            Toast.makeText(this,"Seeking is not supported by this live stream",Toast.LENGTH_SHORT).show()
+            return
+        }
+        player.time=(player.time+delta).coerceIn(0L,length)
+    }
+
+    private fun startProgressUpdates() {
+        playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }
+        playerProgressRunnable=object:Runnable {
+            override fun run() {
+                val length=player.length
+                if(length>0L) {
+                    playerSeekBar?.isEnabled=true
+                    if(playerSeekBar?.isPressed!=true) playerSeekBar?.progress=((player.time*1000)/length).toInt().coerceIn(0,1000)
+                    val sec=(player.time/1000).coerceAtLeast(0)
+                    playerTimeLabel?.text=String.format(Locale.ROOT,"%02d:%02d",sec/60,sec%60)
+                } else {
+                    playerSeekBar?.isEnabled=false
+                    playerTimeLabel?.text="LIVE"
+                }
+                if(playerScreen) playerUiHandler.postDelayed(this,1000)
+            }
+        }
+        playerUiHandler.post(playerProgressRunnable!!)
+    }
+
+    private fun showTrackOptions() {
+        AlertDialog.Builder(this).setTitle(if(appLanguage=="ar") "الصوت والترجمة" else "Audio & subtitles")
+            .setMessage(if(appLanguage=="ar") "تعتمد مسارات الصوت والترجمة على القناة." else "Available audio and subtitle tracks depend on the channel stream.")
+            .setPositiveButton(tr("close"),null).show()
+    }
+
+    private fun showPlayerSettings() {
+        val items=if(appLanguage=="ar") arrayOf("ملء الشاشة","تدوير أفقي","تدوير رأسي","إعدادات قائمة القنوات")
+            else arrayOf("Fullscreen","Landscape orientation","Portrait orientation","Playlist settings")
+        AlertDialog.Builder(this).setTitle(if(appLanguage=="ar") "إعدادات المشغّل" else "Player settings")
+            .setItems(items) { _,which ->
+                when(which) {
+                    0 -> if(!isFullscreen) toggleFullscreen()
+                    1 -> requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    2 -> requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    3 -> editSource()
+                }
+            }.show()
+    }
+
+    private var videoResizeMode=0
+    private fun resizeVideo() {
+        videoResizeMode=(videoResizeMode+1)%3
+        val scale=if(videoResizeMode==1) 1.04f else 1f
+        videoLayout.scaleX=scale
+        videoLayout.scaleY=scale
+        Toast.makeText(this,when(videoResizeMode) { 0->"Fit"; 1->"Fill"; else->"Original" },Toast.LENGTH_SHORT).show()
     }
 
     private fun playerButton(label:String, accent:Boolean, action:()->Unit):Button {
@@ -366,7 +408,7 @@ class MainActivity : Activity() {
 
     private fun closePlayer() {
         if(::player.isInitialized) { player.stop(); player.detachViews() }
-        playerScreen=false; isFullscreen=false; playerVideoFrame=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
+        playerScreen=false; isFullscreen=false; playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }; playerProgressRunnable=null; playerVideoFrame=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
         requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         setContentView(mainRoot); refreshList()
     }
@@ -375,16 +417,7 @@ class MainActivity : Activity() {
         isFullscreen=!isFullscreen
         window.decorView.systemUiVisibility=if(isFullscreen) (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN) else 0
         playerAdContainer?.visibility=if(isFullscreen) View.GONE else View.VISIBLE
-        val chromeVisibility=if(isFullscreen) View.GONE else View.VISIBLE
-        playerHeader?.visibility=chromeVisibility
-        playerInfo?.visibility=chromeVisibility
-        playerControls?.visibility=chromeVisibility
-        playerOptions?.visibility=chromeVisibility
-        playerVideoFrame?.let { frame ->
-            val lp=frame.layoutParams
-            lp.height=if(isFullscreen) LinearLayout.LayoutParams.MATCH_PARENT else playerVideoHeight
-            frame.layoutParams=lp
-        }
+        playerControls?.visibility=View.VISIBLE
     }
     private fun chooseLanguage() {
         val index=languages.indexOf(appLanguage).coerceAtLeast(0)

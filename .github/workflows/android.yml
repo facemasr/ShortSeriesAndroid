@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, feature/egyplayer-iptv-integration ]
   workflow_dispatch:
 
 permissions:
@@ -108,6 +108,23 @@ jobs:
           if "com.google.android.gms.ads.APPLICATION_ID" not in s:
               s = s.replace("</application>", meta + "\n    </application>", 1)
           s = re.sub(r'android:icon="[^"]*"', 'android:icon="@drawable/short_series_tv_icon"', s, count=1)
+          if 'android:scheme="egyplayer"' not in s:
+              deep_link_filter = '''
+                  <intent-filter>
+                      <action android:name="android.intent.action.VIEW"/>
+                      <category android:name="android.intent.category.DEFAULT"/>
+                      <category android:name="android.intent.category.BROWSABLE"/>
+                      <data android:scheme="egyplayer" android:host="play"/>
+                  </intent-filter>'''
+              s, count = re.subn(
+                  r'(<activity\\b(?=[^>]*android:name="[^"]*MainActivity")[^>]*>)',
+                  r'\\1' + deep_link_filter,
+                  s,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit("Could not add EGY Player deep-link intent filter")
+          p.write_text(s)
           if 'android:roundIcon=' in s:
               s = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@drawable/short_series_tv_icon"', s, count=1)
           p.write_text(s)

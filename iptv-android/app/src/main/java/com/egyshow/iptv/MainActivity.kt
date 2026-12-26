@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         top.addView(button("⛶") { toggleFullscreen() }); root.addView(top)
         videoLayout=VLCVideoLayout(this); videoLayout.setBackgroundColor(Color.BLACK)
         root.addView(videoLayout,LinearLayout.LayoutParams(-1,0,1f))
-        val now=TextView(this).apply { text="● LIVE  |  \${channel.name}"; textSize=12f; setTextColor(Color.rgb(239,65,78)); setPadding(dp(4),dp(8),dp(4),dp(5)) }; root.addView(now)
+        val now=TextView(this).apply { text="● LIVE  |  ${channel.name}"; textSize=12f; setTextColor(Color.rgb(239,65,78)); setPadding(dp(4),dp(8),dp(4),dp(5)) }; root.addView(now)
         val controls=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
         controls.addView(button("⏮") { playRelative(-1) })
         controls.addView(button("⏹ إيقاف") { player.stop(); now.text="تم إيقاف البث" })

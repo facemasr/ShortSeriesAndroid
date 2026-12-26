@@ -400,9 +400,27 @@ class MainActivity : Activity() {
 
     private fun editSource() {
         val input=EditText(this).apply { setText(playlistUrl); setSingleLine(true) }
-        AlertDialog.Builder(this).setTitle("مصدر قائمة M3U").setMessage("يمكنك تغيير الرابط لاحقاً دون تحديث التطبيق").setView(input)
-            .setPositiveButton("حفظ وتحميل") { _,_ -> playlistUrl=input.text.toString().trim(); getSharedPreferences("iptv",0).edit().putString("playlist",playlistUrl).apply(); loadPlaylist() }
-            .setNegativeButton("إلغاء",null).show()
+        val interval=Spinner(this)
+        interval.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("Every 5 minutes","Every 10 minutes"))
+        interval.setSelection(if(adIntervalMinutes==10) 1 else 0)
+        val panel=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(20),dp(8),dp(20),dp(8))
+            addView(TextView(this@MainActivity).apply { text="M3U playlist URL" })
+            addView(input)
+            addView(TextView(this@MainActivity).apply { text="In-player ad frequency"; setPadding(0,dp(12),0,dp(4)) })
+            addView(interval)
+        }
+        AlertDialog.Builder(this).setTitle("EGYSHOW IPTV settings")
+            .setMessage("Choose the playlist source and how often the player ad appears.")
+            .setView(panel)
+            .setPositiveButton("Save") { _,_ ->
+                playlistUrl=input.text.toString().trim()
+                adIntervalMinutes=if(interval.selectedItemPosition==1) 10 else 5
+                getSharedPreferences("iptv",0).edit().putString("playlist",playlistUrl).putInt("ad_interval",adIntervalMinutes).apply()
+                if(playerScreen) schedulePlayerAd()
+                loadPlaylist()
+            }.setNegativeButton("Cancel",null).show()
     }
 
     @Deprecated("Deprecated in Java")

@@ -118,7 +118,7 @@ jobs:
                   </intent-filter>'''
               s, count = re.subn(
                   r'(<activity\b[^>]*>)',
-                  r'\\1' + deep_link_filter,
+                  r'\1' + deep_link_filter,
                   s,
                   count=1,
               )

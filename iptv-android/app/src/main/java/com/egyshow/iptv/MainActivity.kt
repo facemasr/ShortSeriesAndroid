@@ -43,7 +43,6 @@ class MainActivity : Activity() {
     private val loadingLogos = ConcurrentHashMap.newKeySet<String>()
     private fun dp(v:Int)=(v * resources.displayMetrics.density).toInt()
     private fun rounded(color:Int, radius:Int)=GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
-    private fun dp(v:Int)=(v * resources.displayMetrics.density).toInt()
     private fun cardBg(color:Int)=android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius=dp(14).toFloat(); setStroke(dp(1),Color.rgb(43,57,76)) }
 
     override fun onCreate(savedInstanceState: Bundle?) {

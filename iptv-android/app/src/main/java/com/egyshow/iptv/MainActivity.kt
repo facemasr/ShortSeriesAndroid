@@ -158,7 +158,7 @@ class MainActivity : Activity() {
         header.addView(playerButton("⚙",false) { editSource() },LinearLayout.LayoutParams(dp(44),dp(44)))
         root.addView(header)
 
-        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script>var atOptions={ 'key':'e221bdfd44d439c4b0cd8a3d93745882','format':'iframe','height':60,'width':468,'params':{} };</script><script data-cfasync="false" src="https://bancadeltempoidea.org/22/e221bdfd44d439c4b0cd8a3d93745882"></script></body></html>""",60),LinearLayout.LayoutParams(-1,dp(60)).apply { bottomMargin=dp(14) })
+
 
         root.addView(TextView(this).apply {
             text=tr("explore")
@@ -197,9 +197,9 @@ class MainActivity : Activity() {
                 cornerRadius=dp(11).toFloat()
                 setStroke(dp(1),Color.rgb(44,59,80))
             }
-            setPadding(dp(8),0,dp(8),0)
+            setPadding(dp(12),0,dp(12),0)
         }
-        root.addView(filter,LinearLayout.LayoutParams(-1,dp(44)).apply { bottomMargin=dp(8) })
+        root.addView(filter,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(10) })
 
         status=TextView(this).apply {
             setTextColor(Color.rgb(153,169,191))
@@ -219,7 +219,7 @@ class MainActivity : Activity() {
         }
         root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
 
-        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script async fetchpriority="high" data-cfasync="false" src="https://bancadeltempoidea.org/21/f2d83af2e65a70897bc7682d2a8aa66e"></script><div id="container-f2d83af2e65a70897bc7682d2a8aa66e"></div></body></html>""",70),LinearLayout.LayoutParams(-1,dp(70)).apply { topMargin=dp(8) })
+
 
         val nav=LinearLayout(this).apply {
             gravity=Gravity.CENTER
@@ -244,9 +244,10 @@ class MainActivity : Activity() {
             }
         }
         list.setOnItemClickListener { _,_,position,_ ->
-            val ch=shown[position]
-            current=channels.indexOf(ch)
-            play(ch)
+            val adIndex=4
+            if(position==adIndex) return@setOnItemClickListener
+            val channelIndex=if(position>adIndex) position-1 else position
+            if(channelIndex in shown.indices) { val ch=shown[channelIndex]; current=channels.indexOf(ch); play(ch) }
         }
         list.setOnItemLongClickListener { _,_,position,_ ->
             val ch=shown[position]
@@ -271,103 +272,133 @@ class MainActivity : Activity() {
     private var playerProgressRunnable: Runnable? = null
     private var playerLoadingOverlay: View? = null
 
+    private var playerControlsHandler=Handler(Looper.getMainLooper())
+    private var hidePlayerControlsTask:Runnable?=null
+    private var playerControlsVisible=true
+    private var playerRoot:FrameLayout?=null
+
     private fun showPlayerScreen(channel:Channel) {
-        playerScreen=true
-        isFullscreen=true
-        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
+        playerScreen=true; isFullscreen=true; playerControlsVisible=true
+        window.decorView.systemUiVisibility=(View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN)
         val root=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        playerRoot=root
         videoLayout=VLCVideoLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        playerVideoFrame=FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(videoLayout,FrameLayout.LayoutParams(-1,-1))
-        }
+        playerVideoFrame=FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(videoLayout,FrameLayout.LayoutParams(-1,-1)) }
         root.addView(playerVideoFrame,FrameLayout.LayoutParams(-1,-1))
-        val loadingBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; background=rounded(0x99000000.toInt(),18); setPadding(dp(22),dp(18),dp(22),dp(18)) }
-        loadingBox.addView(ProgressBar(this).apply { indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.rgb(238,35,55)) },LinearLayout.LayoutParams(dp(38),dp(38)).apply { gravity=Gravity.CENTER })
-        loadingBox.addView(TextView(this).apply { text=if(appLanguage=="ar") "جارٍ الاتصال بالبث…" else "CONNECTING TO STREAM…"; textSize=10f; letterSpacing=.08f; setTextColor(Color.WHITE); gravity=Gravity.CENTER; setPadding(0,dp(10),0,0) })
-        playerLoadingOverlay=loadingBox
-        root.addView(loadingBox,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
-        playerAdContainer=FrameLayout(this).apply { background=rounded(Color.rgb(15,15,15),4); visibility=View.GONE }
-        root.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(68),Gravity.TOP))
+
+        val loading=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; background=rounded(0xB8000000.toInt(),20); setPadding(dp(24),dp(20),dp(24),dp(20)) }
+        loading.addView(ProgressBar(this).apply { indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.rgb(238,35,55)) },LinearLayout.LayoutParams(dp(38),dp(38)).apply { gravity=Gravity.CENTER })
+        loading.addView(TextView(this).apply { text=if(appLanguage=="ar") "جارٍ الاتصال بالبث…" else "CONNECTING TO STREAM…"; textSize=11f; setTextColor(Color.WHITE); gravity=Gravity.CENTER; setPadding(0,dp(12),0,0); typeface=android.graphics.Typeface.create("sans-serif-medium",0) })
+        playerLoadingOverlay=loading
+        root.addView(loading,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
+
+        playerAdContainer=FrameLayout(this).apply { background=rounded(0xF0101420.toInt(),16); visibility=View.GONE; elevation=dp(16).toFloat() }
+        root.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(72),Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { leftMargin=dp(12); rightMargin=dp(12); topMargin=dp(14) })
         buildPlayerAd()
 
-        val bottom=LinearLayout(this).apply {
-            orientation=LinearLayout.VERTICAL
-            gravity=Gravity.CENTER
-            setPadding(dp(12),dp(8),dp(12),dp(7))
-            background=android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
-                intArrayOf(0xDD000000.toInt(),0x99000000.toInt(),Color.TRANSPARENT))
+        // Premium floating top bar: channel identity and a single close action.
+        val top=LinearLayout(this).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            setPadding(dp(14),dp(9),dp(10),dp(9))
+            background=rounded(0xB8202430.toInt(),24)
+            elevation=dp(10).toFloat()
         }
-        val actions=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
-        fun action(symbol:String, label:String, callback:()->Unit):TextView {
-            return TextView(this).apply {
-                text=symbol
-                contentDescription=label
-                textSize=27f
-                gravity=Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setPadding(dp(3),dp(7),dp(3),dp(7))
-                isClickable=true
-                isFocusable=true
-                setOnClickListener { callback() }
-            }
-        }
-        actions.addView(action("↶","Rewind 10 seconds") { seekPlayer(-10000L) },LinearLayout.LayoutParams(0,dp(58),1f))
-        actions.addView(action(if(player.isPlaying) "Ⅱ" else "▶","Play or pause") { if(player.isPlaying) player.pause() else player.play() },LinearLayout.LayoutParams(0,dp(58),1.1f))
-        actions.addView(action("↷","Forward 10 seconds") { seekPlayer(10000L) },LinearLayout.LayoutParams(0,dp(58),1f))
-        actions.addView(action("▣","Cast") {
-            try { startActivity(Intent("android.settings.CAST_SETTINGS")) }
-            catch (_:Exception) { Toast.makeText(this,"Casting is unavailable on this device",Toast.LENGTH_SHORT).show() }
-        },LinearLayout.LayoutParams(0,dp(58),1f))
-        actions.addView(action("☷","Audio and subtitles") { showTrackOptions() },LinearLayout.LayoutParams(0,dp(58),1f))
-        actions.addView(action("⚙","Settings") { showPlayerSettings() },LinearLayout.LayoutParams(0,dp(58),1f))
-        actions.addView(action("▣","Resize video") { resizeVideo() },LinearLayout.LayoutParams(0,dp(58),1f))
-        actions.addView(action("⛶","Fullscreen") { toggleFullscreen() },LinearLayout.LayoutParams(0,dp(58),1f))
-        bottom.addView(actions,LinearLayout.LayoutParams(-1,dp(60)))
+        val liveDot=TextView(this).apply { text="●"; textSize=12f; setTextColor(Color.rgb(255,55,72)); gravity=Gravity.CENTER }
+        top.addView(liveDot,LinearLayout.LayoutParams(dp(22),dp(30)))
+        val channelInfo=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(7),0,dp(8),0) }
+        channelInfo.addView(TextView(this).apply { text=channel.name; textSize=14f; maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END; typeface=android.graphics.Typeface.create("sans-serif-medium",1); setTextColor(Color.WHITE) })
+        channelInfo.addView(TextView(this).apply { text=if(appLanguage=="ar") "بث مباشر" else "LIVE STREAM"; textSize=9f; letterSpacing=.12f; setTextColor(Color.rgb(255,90,105)) })
+        top.addView(channelInfo,LinearLayout.LayoutParams(0,-2,1f))
+        top.addView(playerIconButton("×","Close player") { closePlayer() },LinearLayout.LayoutParams(dp(40),dp(40)))
+        val topWrap=FrameLayout(this)
+        topWrap.addView(top,FrameLayout.LayoutParams(-1,-2))
+        root.addView(topWrap,FrameLayout.LayoutParams(-1,-2,Gravity.TOP).apply { leftMargin=dp(14); rightMargin=dp(14); topMargin=dp(14) })
+        playerHeader=topWrap
 
-        val seekRow=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        playerTimeLabel=TextView(this).apply { text="LIVE"; textSize=10f; setTextColor(Color.LTGRAY); gravity=Gravity.CENTER }
-        seekRow.addView(playerTimeLabel,LinearLayout.LayoutParams(dp(40),dp(28)))
+        // One unified YouTube-inspired floating control dock.
+        val dock=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            background=GradientDrawable().apply { setColor(0xE8171B25.toInt()); cornerRadius=dp(24).toFloat(); setStroke(dp(1),0x35FFFFFF) }
+            elevation=dp(18).toFloat()
+            setPadding(dp(15),dp(12),dp(15),dp(11))
+        }
+        val timeline=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
+        playerTimeLabel=TextView(this).apply { text="LIVE"; textSize=10f; typeface=android.graphics.Typeface.create("sans-serif-medium",1); setTextColor(0xFFE7EAF0.toInt()); gravity=Gravity.CENTER; minWidth=dp(42) }
+        timeline.addView(playerTimeLabel,LinearLayout.LayoutParams(dp(42),dp(25)))
         playerSeekBar=SeekBar(this).apply {
             max=1000
-            progressTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
+            progressTintList=android.content.res.ColorStateList.valueOf(Color.rgb(245,42,62))
             thumbTintList=android.content.res.ColorStateList.valueOf(Color.WHITE)
-            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(0x66FFFFFF)
+            progressBackgroundTintList=android.content.res.ColorStateList.valueOf(0x55FFFFFF)
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar:SeekBar?,value:Int,fromUser:Boolean) {}
-                override fun onStartTrackingTouch(bar:SeekBar?) {}
-                override fun onStopTrackingTouch(bar:SeekBar?) {
-                    val length=player.length
-                    if(length>0L && bar!=null) player.time=(length*bar.progress/1000).toLong()
-                }
+                override fun onStartTrackingTouch(bar:SeekBar?) { revealPlayerControls() }
+                override fun onStopTrackingTouch(bar:SeekBar?) { val len=player.length; if(len>0L && bar!=null) player.time=(len*bar.progress/1000).toLong(); scheduleHidePlayerControls() }
             })
         }
-        seekRow.addView(playerSeekBar,LinearLayout.LayoutParams(0,dp(30),1f))
-        seekRow.addView(TextView(this).apply { text="LIVE"; textSize=10f; setTextColor(Color.LTGRAY); gravity=Gravity.CENTER },LinearLayout.LayoutParams(dp(40),dp(28)))
-        bottom.addView(seekRow,LinearLayout.LayoutParams(-1,dp(32)))
-        root.addView(bottom,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
-        playerControls=bottom
-        playerHeader=null; playerInfo=null; playerOptions=null
+        timeline.addView(playerSeekBar,LinearLayout.LayoutParams(0,dp(28),1f))
+        timeline.addView(TextView(this).apply { text="LIVE"; textSize=9f; setTextColor(0xFFADB4C2.toInt()); gravity=Gravity.CENTER; minWidth=dp(34) },LinearLayout.LayoutParams(dp(34),dp(25)))
+        dock.addView(timeline,LinearLayout.LayoutParams(-1,dp(28)))
+
+        val row=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL; setPadding(0,dp(5),0,0) }
+        row.addView(playerIconButton("↶","Rewind 10 seconds") { seekPlayer(-10000L); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
+        row.addView(playerIconButton("Ⅱ","Pause or play") { if(player.isPlaying) player.pause() else player.play(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1.25f))
+        row.addView(playerIconButton("↷","Forward 10 seconds") { seekPlayer(10000L); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
+        row.addView(playerIconButton("☷","Audio and subtitles") { showTrackOptions(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
+        row.addView(playerIconButton("⚙","Settings") { showPlayerSettings(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
+        row.addView(playerIconButton("⛶","Fullscreen") { toggleFullscreen(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
+        dock.addView(row)
+        val dockWrap=FrameLayout(this)
+        dockWrap.addView(dock,FrameLayout.LayoutParams(-1,-2))
+        root.addView(dockWrap,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM).apply { leftMargin=dp(14); rightMargin=dp(14); bottomMargin=dp(15) })
+        playerControls=dockWrap
+        root.setOnClickListener { if(playerControlsVisible) scheduleHidePlayerControls() else revealPlayerControls() }
+        videoLayout.setOnClickListener { if(playerControlsVisible) hidePlayerControls() else revealPlayerControls() }
         setContentView(root)
-        player.detachViews()
-        player.attachViews(videoLayout,null,false,false)
+        player.detachViews(); player.attachViews(videoLayout,null,false,false)
         player.setEventListener { event ->
             runOnUiThread {
                 when(event.type) {
-                    MediaPlayer.Event.Playing -> playerLoadingOverlay?.visibility=View.GONE
+                    MediaPlayer.Event.Playing -> { playerLoadingOverlay?.visibility=View.GONE; hidePlayerAd(); scheduleHidePlayerControls() }
+                    MediaPlayer.Event.Paused -> { revealPlayerControls(); showPlayerAd() }
                     MediaPlayer.Event.Buffering -> playerLoadingOverlay?.visibility=if(event.buffering<100f) View.VISIBLE else View.GONE
                     MediaPlayer.Event.EncounteredError -> {
                         playerLoadingOverlay?.visibility=View.VISIBLE
-                        (playerLoadingOverlay as? ViewGroup)?.let { group ->
-                            (group.getChildAt(1) as? TextView)?.text=if(appLanguage=="ar") "انقطع البث — جارٍ انتظار إعادة الاتصال" else "STREAM INTERRUPTED — RECONNECTING"
-                        }
+                        (playerLoadingOverlay as? ViewGroup)?.let { (it.getChildAt(1) as? TextView)?.text=if(appLanguage=="ar") "انقطع البث — جارٍ انتظار إعادة الاتصال" else "STREAM INTERRUPTED — RECONNECTING" }
                     }
                 }
             }
         }
         startProgressUpdates()
         schedulePlayerAd()
+    }
+
+    private fun playerIconButton(glyph:String,label:String,action:()->Unit):TextView {
+        return TextView(this).apply {
+            text=glyph; contentDescription=label; textSize=if(glyph=="Ⅱ") 25f else 22f
+            gravity=Gravity.CENTER; setTextColor(Color.WHITE)
+            background=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x33FFFFFF),rounded(0x00111111,50),null)
+            isClickable=true; isFocusable=true; setOnClickListener { action() }
+        }
+    }
+
+    private fun hidePlayerControls() {
+        playerControlsVisible=false
+        playerControls?.animate()?.alpha(0f)?.setDuration(220)?.withEndAction { playerControls?.visibility=View.GONE; playerHeader?.visibility=View.GONE }?.start()
+    }
+    private fun revealPlayerControls() {
+        hidePlayerControlsTask?.let { playerControlsHandler.removeCallbacks(it) }
+        playerControlsVisible=true
+        playerControls?.visibility=View.VISIBLE; playerHeader?.visibility=View.VISIBLE
+        playerControls?.animate()?.alpha(1f)?.setDuration(180)?.start()
+        playerHeader?.animate()?.alpha(1f)?.setDuration(180)?.start()
+        scheduleHidePlayerControls()
+    }
+    private fun scheduleHidePlayerControls() {
+        hidePlayerControlsTask?.let { playerControlsHandler.removeCallbacks(it) }
+        if(!playerScreen || !player.isPlaying) return
+        hidePlayerControlsTask=Runnable { hidePlayerControls() }
+        playerControlsHandler.postDelayed(hidePlayerControlsTask!!,4200)
     }
 
     private fun seekPlayer(delta:Long) {
@@ -448,7 +479,7 @@ class MainActivity : Activity() {
 
     private fun closePlayer() {
         if(::player.isInitialized) { player.stop(); player.detachViews() }
-        playerScreen=false; isFullscreen=false; playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }; playerProgressRunnable=null; playerLoadingOverlay=null; playerVideoFrame=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
+        playerScreen=false; isFullscreen=false; hidePlayerControlsTask?.let { playerControlsHandler.removeCallbacks(it) }; playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }; playerProgressRunnable=null; playerLoadingOverlay=null; playerVideoFrame=null; playerRoot=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
         requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         setContentView(mainRoot); refreshList()
     }
@@ -456,8 +487,8 @@ class MainActivity : Activity() {
     private fun toggleFullscreen() {
         isFullscreen=!isFullscreen
         window.decorView.systemUiVisibility=if(isFullscreen) (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN) else 0
-        playerAdContainer?.visibility=if(isFullscreen) View.GONE else View.VISIBLE
-        playerControls?.visibility=View.VISIBLE
+        if(isFullscreen) hidePlayerAd()
+        revealPlayerControls()
     }
     private fun chooseLanguage() {
         val index=languages.indexOf(appLanguage).coerceAtLeast(0)
@@ -483,6 +514,7 @@ class MainActivity : Activity() {
     }
     private fun showPlayerAd() {
         if(!playerScreen || isFullscreen || playerAdContainer==null) return
+        if(player.isPlaying) return
         playerAdContainer?.visibility=View.VISIBLE
         adCountdown=15; playerAdTimer?.text="15s"
         playerAdRunnable=object:Runnable { override fun run() {
@@ -499,7 +531,7 @@ class MainActivity : Activity() {
     private fun schedulePlayerAd() {
         adScheduleRunnable?.let { adHandler.removeCallbacks(it) }
         adScheduleRunnable=object:Runnable { override fun run() {
-            if(playerScreen && !isFullscreen) showPlayerAd()
+            if(playerScreen && !isFullscreen && !player.isPlaying) showPlayerAd()
             adHandler.postDelayed(this,adIntervalMinutes*60_000L)
         } }
         adHandler.postDelayed(adScheduleRunnable!!,1000)
@@ -650,11 +682,18 @@ class MainActivity : Activity() {
             matchesQuery && matchesGroup
         })
         list.adapter=object:BaseAdapter() {
-            override fun getCount()=shown.size
-            override fun getItem(position:Int)=shown[position]
+            override fun getCount()=shown.size + if(shown.size>4) 1 else 0
+            override fun getItem(position:Int)=shown[if(shown.size>4 && position>=4) position-1 else position]
             override fun getItemId(position:Int)=position.toLong()
             override fun getView(position:Int, convertView:View?, parent:android.view.ViewGroup?):View {
-                val c=shown[position]
+                if(shown.size>4 && position==4) {
+                    val promo=LinearLayout(this@MainActivity).apply { orientation=LinearLayout.VERTICAL; background=rounded(Color.rgb(25,29,42),16); setPadding(dp(5),dp(5),dp(5),dp(5)) }
+                    promo.addView(TextView(this@MainActivity).apply { text=if(appLanguage=="ar") "إعلان مميز" else "FEATURED"; textSize=9f; setTextColor(Color.rgb(255,95,110)); setPadding(dp(5),0,0,dp(4)) })
+                    promo.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#191d2a;text-align:center"><script async fetchpriority="high" data-cfasync="false" src="https://bancadeltempoidea.org/21/f2d83af2e65a70897bc7682d2a8aa66e"></script><div id="container-f2d83af2e65a70897bc7682d2a8aa66e"></div></body></html>""",118),LinearLayout.LayoutParams(-1,dp(118)))
+                    return promo
+                }
+                val channelIndex=if(shown.size>4 && position>4) position-1 else position
+                val c=shown[channelIndex]
                 val selected=channels.getOrNull(current)?.url==c.url
                 val card=LinearLayout(this@MainActivity).apply {
                     orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER
@@ -764,7 +803,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if(playerScreen) closePlayer() else super.onBackPressed() }
 
-    override fun onDestroy() { stopPlayerAdTimers(); playerAdWeb?.destroy(); if(::player.isInitialized) { player.stop(); player.detachViews(); player.release() }; if(::libVlc.isInitialized) libVlc.release(); super.onDestroy() }
+    override fun onDestroy() { hidePlayerControlsTask?.let { playerControlsHandler.removeCallbacks(it) }; stopPlayerAdTimers(); playerAdWeb?.destroy(); if(::player.isInitialized) { player.stop(); player.detachViews(); player.release() }; if(::libVlc.isInitialized) libVlc.release(); super.onDestroy() }
 }
 
 class SimpleWatcher(val changed:()->Unit) : android.text.TextWatcher {

@@ -288,6 +288,7 @@ class MainActivity : Activity() {
     private var hidePlayerControlsTask:Runnable?=null
     private var playerControlsVisible=true
     private var playerRoot:FrameLayout?=null
+    private var playPauseControlText:TextView?=null
 
     private fun showPlayerScreen(channel:Channel) {
         playerScreen=true; isFullscreen=true; playerControlsVisible=true
@@ -354,7 +355,9 @@ class MainActivity : Activity() {
 
         val row=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL; setPadding(0,dp(5),0,0) }
         row.addView(playerIconButton("↶","Rewind 10 seconds") { seekPlayer(-10000L); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
-        row.addView(playerIconButton("Ⅱ","Pause or play") { if(player.isPlaying) player.pause() else player.play(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1.25f))
+        val playPauseControl=playerIconButton("Ⅱ","Pause or play") { if(player.isPlaying) { player.pause(); playPauseControlText?.text="▶" } else { player.play(); playPauseControlText?.text="Ⅱ" }; revealPlayerControls() }
+        playPauseControlText=playPauseControl
+        row.addView(playPauseControl,LinearLayout.LayoutParams(0,dp(48),1.25f))
         row.addView(playerIconButton("↷","Forward 10 seconds") { seekPlayer(10000L); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
         row.addView(playerIconButton("☷","Audio and subtitles") { showTrackOptions(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
         row.addView(playerIconButton("⚙","Settings") { showPlayerSettings(); revealPlayerControls() },LinearLayout.LayoutParams(0,dp(48),1f))
@@ -372,8 +375,8 @@ class MainActivity : Activity() {
         player.setEventListener { event ->
             runOnUiThread {
                 when(event.type) {
-                    MediaPlayer.Event.Playing -> { playerLoadingOverlay?.visibility=View.GONE; hidePlayerAd(); scheduleHidePlayerControls() }
-                    MediaPlayer.Event.Paused -> { revealPlayerControls(); showPlayerAd() }
+                    MediaPlayer.Event.Playing -> { playerLoadingOverlay?.visibility=View.GONE; playPauseControlText?.text="Ⅱ"; hidePlayerAd(); scheduleHidePlayerControls() }
+                    MediaPlayer.Event.Paused -> { playPauseControlText?.text="▶"; revealPlayerControls(); showPlayerAd() }
                     MediaPlayer.Event.Buffering -> playerLoadingOverlay?.visibility=if(event.buffering<100f) View.VISIBLE else View.GONE
                     MediaPlayer.Event.EncounteredError -> {
                         playerLoadingOverlay?.visibility=View.VISIBLE
@@ -492,7 +495,7 @@ class MainActivity : Activity() {
 
     private fun closePlayer() {
         if(::player.isInitialized) { player.stop(); player.detachViews() }
-        playerScreen=false; isFullscreen=false; hidePlayerControlsTask?.let { playerControlsHandler.removeCallbacks(it) }; playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }; playerProgressRunnable=null; playerLoadingOverlay=null; playerVideoFrame=null; playerRoot=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
+        playerScreen=false; isFullscreen=false; hidePlayerControlsTask?.let { playerControlsHandler.removeCallbacks(it) }; playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }; playerProgressRunnable=null; playerLoadingOverlay=null; playerVideoFrame=null; playerRoot=null; playPauseControlText=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
         requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         setContentView(mainRoot); refreshList()
     }
@@ -762,6 +765,7 @@ class MainActivity : Activity() {
                     text=if(c.group.isBlank()) tr("live") else c.group; textSize=10f
                     setTextColor(Color.LTGRAY); gravity=Gravity.CENTER; maxLines=1
                 })
+                applyCairoFont(card)
                 return card
             }
         }

@@ -4,6 +4,10 @@ import android.app.*
 import android.os.*
 import android.content.*
 import android.graphics.Color
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
+import java.util.concurrent.ConcurrentHashMap
 import android.view.*
 import android.view.inputmethod.EditorInfo
 import android.widget.*
@@ -35,6 +39,10 @@ class MainActivity : Activity() {
     private var current = -1
     private var playlistUrl = ""
     private var english = false
+    private val logoCache = ConcurrentHashMap<String, Bitmap>()
+    private val loadingLogos = ConcurrentHashMap.newKeySet<String>()
+    private fun dp(v:Int)=(v * resources.displayMetrics.density).toInt()
+    private fun rounded(color:Int, radius:Int)=GradientDrawable().apply { setColor(color); cornerRadius=dp(radius).toFloat() }
     private fun dp(v:Int)=(v * resources.displayMetrics.density).toInt()
     private fun cardBg(color:Int)=android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius=dp(14).toFloat(); setStroke(dp(1),Color.rgb(43,57,76)) }
 
@@ -53,7 +61,14 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(12,16,24)); setPadding(12,8,12,8) }
         val header = LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        header.addView(TextView(this).apply { text="EGYSHOW IPTV"; textSize=23f; setTextColor(Color.WHITE); setPadding(8,4,18,4) }, LinearLayout.LayoutParams(0, -2, 1f))
+        val brand = LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        val mark = TextView(this).apply { text="EG"; textSize=18f; typeface=android.graphics.Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.WHITE); background=rounded(Color.rgb(205,35,49),10) }
+        brand.addView(mark,LinearLayout.LayoutParams(dp(48),dp(42)))
+        val brandText = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(9),0,0,0) }
+        brandText.addView(TextView(this).apply { text="EGYSHOW"; textSize=21f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
+        brandText.addView(TextView(this).apply { text="IPTV  •  LIVE CHANNELS"; textSize=9f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(235,65,77)) })
+        brand.addView(brandText)
+        header.addView(brand,LinearLayout.LayoutParams(0,-2,1f))
         header.addView(button("العربية / EN") { english=!english; refreshList() })
         header.addView(button("⚙") { editSource() })
         root.addView(header)
@@ -79,7 +94,12 @@ class MainActivity : Activity() {
         status = TextView(this).apply { setTextColor(Color.LTGRAY); text="تحميل القنوات…"; setPadding(8,5,8,5) }
         root.addView(status)
         val row = LinearLayout(this)
-        search = EditText(this).apply { hint="ابحث عن قناة / Search"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); imeOptions=EditorInfo.IME_ACTION_SEARCH }
+        search = EditText(this).apply {
+            hint="ابحث باسم القناة أو الدولة أو التصنيف…"
+            setSingleLine(true); textSize=14f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(145,155,170))
+            imeOptions=EditorInfo.IME_ACTION_SEARCH
+            setPadding(dp(13),0,dp(13),0); background=rounded(Color.rgb(25,34,49),12)
+        }
         row.addView(search, LinearLayout.LayoutParams(0,56,1f))
         filter = Spinner(this)
         row.addView(filter, LinearLayout.LayoutParams(190,56))
@@ -200,12 +220,22 @@ class MainActivity : Activity() {
                     setPadding(dp(10),dp(10),dp(10),dp(10)); minimumHeight=dp(132)
                     background=cardBg(if(selected) Color.rgb(62,30,42) else Color.rgb(20,28,42))
                 }
-                val logo=TextView(this@MainActivity).apply {
-                    text=c.name.take(1).uppercase(Locale.ROOT); textSize=27f; typeface=android.graphics.Typeface.DEFAULT_BOLD
-                    gravity=Gravity.CENTER; setTextColor(Color.WHITE)
-                    background=android.graphics.drawable.GradientDrawable().apply { setColor(Color.rgb(43,58,80)); cornerRadius=dp(18).toFloat() }
+                val logo=ImageView(this@MainActivity).apply {
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                    setPadding(dp(5),dp(5),dp(5),dp(5))
+                    background=rounded(Color.rgb(36,49,69),13)
+                    tag=c.logo
                 }
-                card.addView(logo,LinearLayout.LayoutParams(dp(62),dp(62)))
+                val fallback=TextView(this@MainActivity).apply {
+                    text=c.name.take(1).uppercase(Locale.ROOT); textSize=27f
+                    typeface=android.graphics.Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER
+                    setTextColor(Color.WHITE); background=rounded(Color.rgb(43,58,80),13)
+                }
+                val logoFrame=FrameLayout(this@MainActivity)
+                logoFrame.addView(fallback,FrameLayout.LayoutParams(-1,-1))
+                logoFrame.addView(logo,FrameLayout.LayoutParams(-1,-1))
+                card.addView(logoFrame,LinearLayout.LayoutParams(dp(66),dp(66)))
+                if(c.logo.isNotBlank()) loadChannelLogo(c.logo,logo,fallback)
                 card.addView(TextView(this@MainActivity).apply {
                     text=c.name; textSize=13f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE)
                     gravity=Gravity.CENTER; maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END
@@ -218,7 +248,30 @@ class MainActivity : Activity() {
                 return card
             }
         }
-        status.text=shown.size.toString()+" / "+channels.size+" قناة — اضغط على البطاقة للتشغيل"
+        status.text=if(shown.isEmpty()) "لا توجد نتائج مطابقة — جرّب كلمة بحث أخرى" else shown.size.toString()+" نتيجة من "+channels.size+" قناة"
+    }
+
+    private fun loadChannelLogo(url:String, image:ImageView, fallback:View) {
+        val cached=logoCache[url]
+        if(cached!=null) { image.setImageBitmap(cached); image.visibility=View.VISIBLE; fallback.visibility=View.GONE; return }
+        if(!loadingLogos.add(url)) return
+        Thread {
+            var bitmap:Bitmap?=null
+            try {
+                val connection=URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout=7000; connection.readTimeout=7000
+                connection.setRequestProperty("User-Agent","EGYSHOW-IPTV/1.0")
+                connection.inputStream.use { bitmap=BitmapFactory.decodeStream(it) }
+                connection.disconnect()
+            } catch(_:Exception) {}
+            loadingLogos.remove(url)
+            if(bitmap!=null) {
+                logoCache[url]=bitmap!!
+                runOnUiThread {
+                    if(image.tag==url) { image.setImageBitmap(bitmap); image.visibility=View.VISIBLE; fallback.visibility=View.GONE }
+                }
+            }
+        }.start()
     }
 
     private fun play(c:Channel) {

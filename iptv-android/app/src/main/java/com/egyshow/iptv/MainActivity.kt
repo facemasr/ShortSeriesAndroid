@@ -93,33 +93,142 @@ class MainActivity : Activity() {
     private var isFullscreen = false
 
     private fun buildUi() {
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(10,14,22)); setPadding(dp(14),dp(12),dp(14),dp(8)) }
-        val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        val brand=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        brand.addView(TextView(this).apply { text="EG"; textSize=18f; typeface=android.graphics.Typeface.DEFAULT_BOLD; gravity=Gravity.CENTER; setTextColor(Color.WHITE); background=rounded(Color.rgb(205,35,49),12) },LinearLayout.LayoutParams(dp(48),dp(44)))
-        val brandText=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(10),0,0,0) }
-        brandText.addView(TextView(this).apply { text="EGYSHOW"; textSize=21f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE) })
-        brandText.addView(TextView(this).apply { text="IPTV • LIVE TV"; textSize=10f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.rgb(235,65,77)) })
-        brand.addView(brandText); header.addView(brand,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(button("🌐 " + appLanguage.uppercase(Locale.ROOT)) { chooseLanguage() }); header.addView(button("⚙") { editSource() }); root.addView(header)
-        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script>var atOptions={ 'key':'e221bdfd44d439c4b0cd8a3d93745882','format':'iframe','height':60,'width':468,'params':{} };</script><script data-cfasync="false" src="https://bancadeltempoidea.org/22/e221bdfd44d439c4b0cd8a3d93745882"></script></body></html>""",60))
-        root.addView(TextView(this).apply { text=tr("explore"); textSize=19f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); setPadding(dp(2),dp(12),0,dp(8)) })
-        search=EditText(this).apply { hint=tr("search"); setSingleLine(true); textSize=14f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(145,155,170)); imeOptions=EditorInfo.IME_ACTION_SEARCH; setPadding(dp(14),0,dp(14),0); background=rounded(Color.rgb(25,34,49),14) }
-        root.addView(search,LinearLayout.LayoutParams(-1,dp(50)))
-        filter=Spinner(this); filter.background=rounded(Color.rgb(25,34,49),12)
-        root.addView(filter,LinearLayout.LayoutParams(-1,dp(46)).apply { topMargin=dp(9); bottomMargin=dp(6) })
-        status=TextView(this).apply { setTextColor(Color.rgb(177,190,207)); text="تحميل القنوات…"; textSize=12f; setPadding(dp(3),dp(5),dp(3),dp(5)) }; root.addView(status)
-        list=GridView(this).apply { numColumns=2; horizontalSpacing=dp(10); verticalSpacing=dp(10); stretchMode=GridView.STRETCH_COLUMN_WIDTH; selector=android.graphics.drawable.ColorDrawable(Color.TRANSPARENT); setPadding(2,dp(5),2,dp(8)) }
+        val root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(7,11,19))
+            setPadding(dp(16),dp(12),dp(16),dp(8))
+        }
+        val header=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL; setPadding(0,0,0,dp(12)) }
+        val mark=TextView(this).apply {
+            text="EG"
+            textSize=19f
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            gravity=Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background=GradientDrawable().apply {
+                colors=intArrayOf(Color.rgb(236,38,58),Color.rgb(151,17,39))
+                cornerRadius=dp(13).toFloat()
+            }
+        }
+        header.addView(mark,LinearLayout.LayoutParams(dp(48),dp(48)))
+        val identity=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(11),0,0,0) }
+        identity.addView(TextView(this).apply {
+            text="EGYSHOW"
+            textSize=20f
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            letterSpacing=.06f
+        })
+        identity.addView(TextView(this).apply {
+            text="YOUR WORLD OF LIVE TV"
+            textSize=9f
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(238,67,83))
+            letterSpacing=.12f
+        })
+        header.addView(identity,LinearLayout.LayoutParams(0,-2,1f))
+        header.addView(playerButton("🌐",false) { chooseLanguage() },LinearLayout.LayoutParams(dp(44),dp(44)).apply { marginEnd=dp(6) })
+        header.addView(playerButton("⚙",false) { editSource() },LinearLayout.LayoutParams(dp(44),dp(44)))
+        root.addView(header)
+
+        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script>var atOptions={ 'key':'e221bdfd44d439c4b0cd8a3d93745882','format':'iframe','height':60,'width':468,'params':{} };</script><script data-cfasync="false" src="https://bancadeltempoidea.org/22/e221bdfd44d439c4b0cd8a3d93745882"></script></body></html>""",60),LinearLayout.LayoutParams(-1,dp(60)).apply { bottomMargin=dp(14) })
+
+        root.addView(TextView(this).apply {
+            text=tr("explore")
+            textSize=23f
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            setPadding(0,dp(2),0,dp(3))
+        })
+        root.addView(TextView(this).apply {
+            text="Discover channels from around the world"
+            textSize=12f
+            setTextColor(Color.rgb(139,153,174))
+            setPadding(0,0,0,dp(12))
+        })
+
+        search=EditText(this).apply {
+            hint=tr("search")
+            setSingleLine(true)
+            textSize=14f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.rgb(137,150,170))
+            imeOptions=EditorInfo.IME_ACTION_SEARCH
+            setPadding(dp(16),0,dp(16),0)
+            background=GradientDrawable().apply {
+                setColor(Color.rgb(19,28,43))
+                cornerRadius=dp(13).toFloat()
+                setStroke(dp(1),Color.rgb(44,59,80))
+            }
+            compoundDrawablePadding=dp(8)
+        }
+        root.addView(search,LinearLayout.LayoutParams(-1,dp(50)).apply { bottomMargin=dp(10) })
+
+        filter=Spinner(this).apply {
+            background=GradientDrawable().apply {
+                setColor(Color.rgb(19,28,43))
+                cornerRadius=dp(11).toFloat()
+                setStroke(dp(1),Color.rgb(44,59,80))
+            }
+            setPadding(dp(8),0,dp(8),0)
+        }
+        root.addView(filter,LinearLayout.LayoutParams(-1,dp(44)).apply { bottomMargin=dp(8) })
+
+        status=TextView(this).apply {
+            setTextColor(Color.rgb(153,169,191))
+            text="Loading channels…"
+            textSize=11f
+            setPadding(dp(3),dp(4),dp(3),dp(7))
+        }
+        root.addView(status)
+
+        list=GridView(this).apply {
+            numColumns=2
+            horizontalSpacing=dp(11)
+            verticalSpacing=dp(11)
+            stretchMode=GridView.STRETCH_COLUMN_WIDTH
+            selector=android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            setPadding(0,dp(4),0,dp(10))
+        }
         root.addView(list,LinearLayout.LayoutParams(-1,0,1f))
-        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script async fetchpriority="high" data-cfasync="false" src="https://bancadeltempoidea.org/21/f2d83af2e65a70897bc7682d2a8aa66e"></script><div id="container-f2d83af2e65a70897bc7682d2a8aa66e"></div></body></html>""",90))
-        mainRoot=root; setContentView(mainRoot)
+
+        root.addView(adWebView("""<html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body style="margin:0;background:#0a0e16;text-align:center"><script async fetchpriority="high" data-cfasync="false" src="https://bancadeltempoidea.org/21/f2d83af2e65a70897bc7682d2a8aa66e"></script><div id="container-f2d83af2e65a70897bc7682d2a8aa66e"></div></body></html>""",70),LinearLayout.LayoutParams(-1,dp(70)).apply { topMargin=dp(8) })
+
+        val nav=LinearLayout(this).apply {
+            gravity=Gravity.CENTER
+            setPadding(0,dp(8),0,0)
+        }
+        nav.addView(playerButton("⌂  HOME",true) { selectedGroup="الكل / All"; if(::filter.isInitialized && filter.adapter!=null) filter.setSelection(0); refreshList() },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
+        nav.addView(playerButton("★  FAVORITES",false) {
+            val index=(0 until (filter.adapter?.count ?: 0)).firstOrNull { filter.adapter.getItem(it).toString()=="★ المفضلة" } ?: -1
+            if(index>=0) filter.setSelection(index)
+        },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
+        nav.addView(playerButton("SETTINGS",false) { editSource() },LinearLayout.LayoutParams(0,dp(42),1f))
+        root.addView(nav)
+
+        mainRoot=root
+        setContentView(mainRoot)
         search.addTextChangedListener(SimpleWatcher { refreshList() })
         filter.onItemSelectedListener=object: android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(p:android.widget.AdapterView<*>?) {}
-            override fun onItemSelected(p:android.widget.AdapterView<*>?,v:View?,pos:Int,id:Long) { selectedGroup=filter.selectedItem?.toString() ?: "الكل / All"; refreshList() }
+            override fun onItemSelected(p:android.widget.AdapterView<*>?,v:View?,pos:Int,id:Long) {
+                selectedGroup=filter.selectedItem?.toString() ?: "الكل / All"
+                refreshList()
+            }
         }
-        list.setOnItemClickListener { _,_,position,_ -> val ch=shown[position]; current=channels.indexOf(ch); play(ch) }
-        list.setOnItemLongClickListener { _,_,position,_ -> val ch=shown[position]; if(!favorites.add(ch.url)) favorites.remove(ch.url); getSharedPreferences("iptv",0).edit().putStringSet("favorites",favorites).apply(); refreshList(); true }
+        list.setOnItemClickListener { _,_,position,_ ->
+            val ch=shown[position]
+            current=channels.indexOf(ch)
+            play(ch)
+        }
+        list.setOnItemLongClickListener { _,_,position,_ ->
+            val ch=shown[position]
+            if(!favorites.add(ch.url)) favorites.remove(ch.url)
+            getSharedPreferences("iptv",0).edit().putStringSet("favorites",favorites).apply()
+            refreshList()
+            Toast.makeText(this,if(favorites.contains(ch.url)) "Added to favorites" else "Removed from favorites",Toast.LENGTH_SHORT).show()
+            true
+        }
     }
 
     private var playerVideoFrame: FrameLayout? = null

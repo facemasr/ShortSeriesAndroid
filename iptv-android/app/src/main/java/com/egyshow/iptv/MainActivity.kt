@@ -122,37 +122,134 @@ class MainActivity : Activity() {
         list.setOnItemLongClickListener { _,_,position,_ -> val ch=shown[position]; if(!favorites.add(ch.url)) favorites.remove(ch.url); getSharedPreferences("iptv",0).edit().putStringSet("favorites",favorites).apply(); refreshList(); true }
     }
 
+    private var playerVideoFrame: FrameLayout? = null
+    private var playerHeader: View? = null
+    private var playerInfo: View? = null
+    private var playerControls: View? = null
+    private var playerOptions: View? = null
+    private var playerVideoHeight = 0
+
     private fun showPlayerScreen(channel:Channel) {
         playerScreen=true
-        val root=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(5,8,13)); setPadding(dp(10),dp(8),dp(10),dp(8)) }
-        val top=LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
-        top.addView(button("‹ القنوات") { closePlayer() })
-        top.addView(TextView(this).apply { text=channel.name; textSize=16f; typeface=android.graphics.Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity=Gravity.CENTER; maxLines=1; ellipsize=android.text.TextUtils.TruncateAt.END },LinearLayout.LayoutParams(0,dp(48),1f))
-        top.addView(button("⛶") { toggleFullscreen() }); root.addView(top)
-        videoLayout=VLCVideoLayout(this); videoLayout.setBackgroundColor(Color.BLACK)
-        val videoFrame=FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val root=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(7,10,16))
+            setPadding(dp(12),dp(8),dp(12),dp(10))
+        }
+        val top=LinearLayout(this).apply {
+            gravity=Gravity.CENTER_VERTICAL
+            setPadding(0,0,0,dp(8))
+        }
+        val back=playerButton("‹  CHANNELS", false) { closePlayer() }
+        top.addView(back,LinearLayout.LayoutParams(dp(112),dp(42)))
+        val title=TextView(this).apply {
+            text=channel.name
+            textSize=15f
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            gravity=Gravity.CENTER
+            maxLines=1
+            ellipsize=android.text.TextUtils.TruncateAt.END
+            setPadding(dp(8),0,dp(8),0)
+        }
+        top.addView(title,LinearLayout.LayoutParams(0,dp(42),1f))
+        top.addView(playerButton("⛶", false) { toggleFullscreen() },LinearLayout.LayoutParams(dp(46),dp(42)))
+        playerHeader=top
+        root.addView(top)
+
+        val videoFrame=FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            background=GradientDrawable().apply {
+                setColor(Color.BLACK)
+                cornerRadius=dp(12).toFloat()
+                setStroke(dp(1),Color.rgb(48,57,72))
+            }
+            clipToOutline=true
+        }
+        videoLayout=VLCVideoLayout(this).apply { setBackgroundColor(Color.BLACK) }
         videoFrame.addView(videoLayout,FrameLayout.LayoutParams(-1,-1))
-        playerAdContainer=FrameLayout(this).apply { background=cardBg(Color.rgb(17,22,35)); elevation=dp(12).toFloat(); visibility=View.GONE }
-        videoFrame.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(76),Gravity.TOP))
-        root.addView(videoFrame,LinearLayout.LayoutParams(-1,0,1f))
+        playerAdContainer=FrameLayout(this).apply {
+            background=cardBg(Color.rgb(18,24,37))
+            elevation=dp(8).toFloat()
+            visibility=View.GONE
+        }
+        videoFrame.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(68),Gravity.TOP))
+        playerVideoFrame=videoFrame
+        playerVideoHeight=((resources.displayMetrics.widthPixels-dp(24))*9f/16f).toInt()
+        root.addView(videoFrame,LinearLayout.LayoutParams(-1,playerVideoHeight).apply { bottomMargin=dp(12) })
         buildPlayerAd()
         schedulePlayerAd()
-        val now=TextView(this).apply { text="● LIVE  |  ${channel.name}"; textSize=12f; setTextColor(Color.rgb(239,65,78)); setPadding(dp(4),dp(8),dp(4),dp(5)) }; root.addView(now)
-        val controls=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
-        controls.addView(button("⏮") { playRelative(-1) })
-        controls.addView(button("⏹ إيقاف") { player.stop(); now.text="تم إيقاف البث" })
-        controls.addView(button("▶ / ⏸") { if(player.isPlaying) player.pause() else player.play() })
-        controls.addView(button("⏭") { playRelative(1) }); root.addView(controls)
-        val options=LinearLayout(this).apply { gravity=Gravity.CENTER; orientation=LinearLayout.HORIZONTAL }
-        options.addView(button("طولي") { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT })
-        options.addView(button("عرضي") { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE })
-        options.addView(button("ملء الشاشة") { toggleFullscreen() }); root.addView(options)
-        setContentView(root); player.detachViews(); player.attachViews(videoLayout,null,false,false)
+
+        val info=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL
+            setPadding(dp(4),dp(2),dp(4),dp(10))
+        }
+        info.addView(TextView(this).apply {
+            text="● LIVE NOW"
+            textSize=10f
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(244,65,82))
+        })
+        info.addView(TextView(this).apply {
+            text=channel.name
+            textSize=17f
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            maxLines=2
+            ellipsize=android.text.TextUtils.TruncateAt.END
+            setPadding(0,dp(3),0,0)
+        })
+        playerInfo=info
+        root.addView(info)
+
+        val controls=LinearLayout(this).apply {
+            gravity=Gravity.CENTER
+            orientation=LinearLayout.HORIZONTAL
+        }
+        controls.addView(playerButton("⏮",false) { playRelative(-1) },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
+        controls.addView(playerButton("■  STOP",false) { player.stop(); Toast.makeText(this@MainActivity,"Playback stopped",Toast.LENGTH_SHORT).show() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
+        controls.addView(playerButton("▶  / Ⅱ",true) { if(player.isPlaying) player.pause() else player.play() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
+        controls.addView(playerButton("⏭",false) { playRelative(1) },LinearLayout.LayoutParams(0,dp(48),1f))
+        playerControls=controls
+        root.addView(controls)
+
+        val options=LinearLayout(this).apply {
+            gravity=Gravity.CENTER
+            orientation=LinearLayout.HORIZONTAL
+            setPadding(0,dp(10),0,0)
+        }
+        options.addView(playerButton("PORTRAIT",false) { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
+        options.addView(playerButton("LANDSCAPE",false) { requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
+        options.addView(playerButton("FULL SCREEN",true) { toggleFullscreen() },LinearLayout.LayoutParams(0,dp(42),1f))
+        playerOptions=options
+        root.addView(options)
+
+        setContentView(root)
+        player.detachViews()
+        player.attachViews(videoLayout,null,false,false)
+    }
+
+    private fun playerButton(label:String, accent:Boolean, action:()->Unit):Button {
+        return Button(this).apply {
+            text=label
+            textSize=10f
+            isAllCaps=false
+            typeface=android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            background=GradientDrawable().apply {
+                setColor(if(accent) Color.rgb(190,30,48) else Color.rgb(27,37,53))
+                cornerRadius=dp(9).toFloat()
+                setStroke(dp(1),if(accent) Color.rgb(230,58,72) else Color.rgb(55,68,88))
+            }
+            stateListAnimator=null
+            setPadding(dp(4),0,dp(4),0)
+            setOnClickListener { action() }
+        }
     }
 
     private fun closePlayer() {
         if(::player.isInitialized) { player.stop(); player.detachViews() }
-        playerScreen=false; isFullscreen=false; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
+        playerScreen=false; isFullscreen=false; playerVideoFrame=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
         requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         setContentView(mainRoot); refreshList()
     }
@@ -161,6 +258,16 @@ class MainActivity : Activity() {
         isFullscreen=!isFullscreen
         window.decorView.systemUiVisibility=if(isFullscreen) (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN) else 0
         playerAdContainer?.visibility=if(isFullscreen) View.GONE else View.VISIBLE
+        val chromeVisibility=if(isFullscreen) View.GONE else View.VISIBLE
+        playerHeader?.visibility=chromeVisibility
+        playerInfo?.visibility=chromeVisibility
+        playerControls?.visibility=chromeVisibility
+        playerOptions?.visibility=chromeVisibility
+        playerVideoFrame?.let { frame ->
+            val lp=frame.layoutParams
+            lp.height=if(isFullscreen) LinearLayout.LayoutParams.MATCH_PARENT else playerVideoHeight
+            frame.layoutParams=lp
+        }
     }
     private fun chooseLanguage() {
         val index=languages.indexOf(appLanguage).coerceAtLeast(0)

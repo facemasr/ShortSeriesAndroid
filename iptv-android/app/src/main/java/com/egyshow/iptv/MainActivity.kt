@@ -204,7 +204,7 @@ class MainActivity : Activity() {
         filter.visibility=View.GONE
         val categoryScroll=HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled=false; clipToPadding=false; setPadding(0,0,0,dp(4)) }
         categoryStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-        categoryScroll.addView(categoryStrip,HorizontalScrollView.LayoutParams(-2,dp(44)))
+        categoryScroll.addView(categoryStrip,android.view.ViewGroup.LayoutParams(-2,dp(44)))
         root.addView(categoryScroll,LinearLayout.LayoutParams(-1,dp(48)).apply { bottomMargin=dp(8) })
 
         status=TextView(this).apply {

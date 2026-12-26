@@ -22,6 +22,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Download Cairo typeface
+        run: |
+          mkdir -p iptv-android/app/src/main/assets/fonts
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/google/fonts/main/ofl/cairo/Cairo%5Bslnt%2Cwght%5D.ttf" -o iptv-android/app/src/main/assets/fonts/Cairo.ttf
+          test -s iptv-android/app/src/main/assets/fonts/Cairo.ttf
       - name: Build debug APK
         run: gradle --no-daemon -p iptv-android assembleDebug
       - name: Upload APK

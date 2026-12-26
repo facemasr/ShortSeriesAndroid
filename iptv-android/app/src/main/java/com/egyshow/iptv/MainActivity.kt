@@ -488,8 +488,8 @@ class MainActivity : Activity() {
                 val parsed=parseM3u(text)
                 runOnUiThread {
                     channels.clear(); channels.addAll(parsed)
-                    val smartCategories=listOf("⚽ الرياضة","🎬 الأفلام والمسلسلات","📰 الأخبار","🧒 الأطفال")
-                    val availableCategories=smartCategories.filter { category -> channels.any { categoryFor(it.group)==category } }
+                    val smartCategories=listOf("sports","entertainment","news","kids")
+                    val availableCategories=smartCategories.filter { category -> channels.any { categoryFor(it.group)==category } }.map { categoryLabel(it) }
                     val rawGroups=channels.map { it.group.ifBlank { tr("other") } }.distinct().sorted()
                     val groups=listOf(tr("all"),"★ "+tr("favorites")) + availableCategories + rawGroups
                     filter.adapter=ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, groups)
@@ -516,13 +516,32 @@ class MainActivity : Activity() {
         return out
     }
 
+    private fun categoryLabel(id:String):String {
+        val labels=mapOf(
+            "en" to listOf("⚽ Sports","🎬 Movies & Series","📰 News","🧒 Kids"),
+            "ar" to listOf("⚽ الرياضة","🎬 الأفلام والمسلسلات","📰 الأخبار","🧒 الأطفال"),
+            "fr" to listOf("⚽ Sports","🎬 Films et séries","📰 Actualités","🧒 Enfants"),
+            "pt" to listOf("⚽ Esportes","🎬 Filmes e séries","📰 Notícias","🧒 Infantil"),
+            "es" to listOf("⚽ Deportes","🎬 Cine y series","📰 Noticias","🧒 Infantil"),
+            "de" to listOf("⚽ Sport","🎬 Filme & Serien","📰 Nachrichten","🧒 Kinder"),
+            "it" to listOf("⚽ Sport","🎬 Film e serie","📰 Notizie","🧒 Bambini"),
+            "tr" to listOf("⚽ Spor","🎬 Film ve Diziler","📰 Haberler","🧒 Çocuk"),
+            "ru" to listOf("⚽ Спорт","🎬 Фильмы и сериалы","📰 Новости","🧒 Детские"),
+            "hi" to listOf("⚽ खेल","🎬 फ़िल्में और सीरीज़","📰 समाचार","🧒 बच्चे"),
+            "id" to listOf("⚽ Olahraga","🎬 Film & Serial","📰 Berita","🧒 Anak"),
+            "zh" to listOf("⚽ 体育","🎬 电影和剧集","📰 新闻","🧒 儿童")
+        )
+        val index=when(id) { "sports"->0; "entertainment"->1; "news"->2; "kids"->3; else->-1 }
+        return if(index<0) "" else labels[appLanguage]?.get(index) ?: labels["en"]!![index]
+    }
+
     private fun categoryFor(group:String):String {
         val g=group.lowercase(Locale.ROOT)
         return when {
-            listOf("sport","football","soccer","bein","ssc","رياض","مبار","كورة","كرة").any { g.contains(it) } -> "⚽ الرياضة"
-            listOf("movie","film","series","drama","cinema","مسلسل","أفلام","افلام","دراما","سينما").any { g.contains(it) } -> "🎬 الأفلام والمسلسلات"
-            listOf("news","اخبار","أخبار").any { g.contains(it) } -> "📰 الأخبار"
-            listOf("kids","children","cartoon","طفل","أطفال","اطفال","كرتون").any { g.contains(it) } -> "🧒 الأطفال"
+            listOf("sport","football","soccer","bein","ssc","رياض","مبار","كورة","كرة").any { g.contains(it) } -> "sports"
+            listOf("movie","film","series","drama","cinema","مسلسل","أفلام","افلام","دراما","سينما").any { g.contains(it) } -> "entertainment"
+            listOf("news","اخبار","أخبار").any { g.contains(it) } -> "news"
+            listOf("kids","children","cartoon","طفل","أطفال","اطفال","كرتون").any { g.contains(it) } -> "kids"
             else -> ""
         }
     }
@@ -537,7 +556,7 @@ class MainActivity : Activity() {
             val matchesGroup=when(selected) {
                 "★ "+tr("favorites") -> favorites.contains(ch.url)
                 tr("all") -> true
-                "⚽ الرياضة","🎬 الأفلام والمسلسلات","📰 الأخبار","🧒 الأطفال" -> categoryFor(ch.group)==selected
+                categoryLabel("sports"),categoryLabel("entertainment"),categoryLabel("news"),categoryLabel("kids") -> categoryLabel(categoryFor(ch.group))==selected
                 else -> ch.group.ifBlank { tr("other") }==selected
             }
             matchesQuery && matchesGroup

@@ -87,10 +87,30 @@ class MainActivity : Activity() {
         favorites.addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet())
         appLanguage = prefs.getString("language","en") ?: "en"
         adIntervalMinutes = prefs.getInt("ad_interval",5)
-        libVlc = LibVLC(this, arrayListOf("--network-caching=1500", "--no-video-title-show"))
+        libVlc = LibVLC(this, arrayListOf("--network-caching=4500", "--live-caching=4500", "--file-caching=2500", "--disc-caching=2500", "--no-video-title-show", "--clock-jitter=0", "--clock-synchro=0"))
         player = MediaPlayer(libVlc)
-        buildUi()
-        loadPlaylist()
+        showBrandSplash()
+        Handler(Looper.getMainLooper()).postDelayed({
+            if(!isFinishing) { buildUi(); loadPlaylist() }
+        }, 1700)
+    }
+
+    private fun showBrandSplash() {
+        val root=FrameLayout(this).apply {
+            background=GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(5,7,14),Color.rgb(25,7,16),Color.rgb(5,7,14)))
+        }
+        val content=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER }
+        content.addView(TextView(this).apply {
+            text="▶"; textSize=58f; gravity=Gravity.CENTER; setTextColor(Color.WHITE)
+            background=GradientDrawable().apply { colors=intArrayOf(Color.rgb(255,35,55),Color.rgb(125,5,25)); cornerRadius=dp(30).toFloat(); setStroke(dp(2),Color.rgb(255,110,120)) }
+            elevation=dp(18).toFloat()
+        },LinearLayout.LayoutParams(dp(132),dp(132)).apply { bottomMargin=dp(28) })
+        content.addView(TextView(this).apply { text="EGYSHOW"; textSize=34f; letterSpacing=.09f; typeface=android.graphics.Typeface.create("sans-serif-black",android.graphics.Typeface.BOLD); setTextColor(Color.WHITE); gravity=Gravity.CENTER })
+        content.addView(TextView(this).apply { text="TV  •  LIVE ENTERTAINMENT"; textSize=10f; letterSpacing=.24f; setTextColor(Color.rgb(255,65,83)); gravity=Gravity.CENTER; setPadding(0,dp(7),0,dp(34)) })
+        content.addView(ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate=true; indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.rgb(238,35,55)) },LinearLayout.LayoutParams(dp(112),dp(3)))
+        content.addView(TextView(this).apply { text=if(appLanguage=="ar") "جارٍ تجهيز تجربة المشاهدة…" else "PREPARING YOUR VIEWING EXPERIENCE"; textSize=9f; letterSpacing=.08f; setTextColor(Color.rgb(145,151,166)); gravity=Gravity.CENTER; setPadding(0,dp(16),0,0) })
+        root.addView(content,FrameLayout.LayoutParams(-1,-1))
+        setContentView(root)
     }
 
     private lateinit var mainRoot: View
@@ -101,7 +121,7 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(7,11,19))
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(Color.rgb(8,10,18),Color.rgb(13,17,28),Color.rgb(7,9,16)))
             layoutDirection=if(appLanguage=="ar") View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
             setPadding(dp(16),dp(12),dp(16),dp(8))
         }
@@ -120,8 +140,8 @@ class MainActivity : Activity() {
         header.addView(mark,LinearLayout.LayoutParams(dp(48),dp(48)))
         val identity=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(dp(11),0,0,0) }
         identity.addView(TextView(this).apply {
-            text="EGYSHOW"
-            textSize=20f
+            text="EGYSHOW TV"
+            textSize=21f
             typeface=android.graphics.Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             letterSpacing=.06f
@@ -249,6 +269,7 @@ class MainActivity : Activity() {
     private var playerTimeLabel: TextView? = null
     private val playerUiHandler = Handler(Looper.getMainLooper())
     private var playerProgressRunnable: Runnable? = null
+    private var playerLoadingOverlay: View? = null
 
     private fun showPlayerScreen(channel:Channel) {
         playerScreen=true
@@ -261,6 +282,11 @@ class MainActivity : Activity() {
             addView(videoLayout,FrameLayout.LayoutParams(-1,-1))
         }
         root.addView(playerVideoFrame,FrameLayout.LayoutParams(-1,-1))
+        val loadingBox=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; gravity=Gravity.CENTER; background=rounded(0x99000000.toInt(),18); setPadding(dp(22),dp(18),dp(22),dp(18)) }
+        loadingBox.addView(ProgressBar(this).apply { indeterminateTintList=android.content.res.ColorStateList.valueOf(Color.rgb(238,35,55)) },LinearLayout.LayoutParams(dp(38),dp(38)).apply { gravity=Gravity.CENTER })
+        loadingBox.addView(TextView(this).apply { text=if(appLanguage=="ar") "جارٍ الاتصال بالبث…" else "CONNECTING TO STREAM…"; textSize=10f; letterSpacing=.08f; setTextColor(Color.WHITE); gravity=Gravity.CENTER; setPadding(0,dp(10),0,0) })
+        playerLoadingOverlay=loadingBox
+        root.addView(loadingBox,FrameLayout.LayoutParams(-2,-2,Gravity.CENTER))
         playerAdContainer=FrameLayout(this).apply { background=rounded(Color.rgb(15,15,15),4); visibility=View.GONE }
         root.addView(playerAdContainer,FrameLayout.LayoutParams(-1,dp(68),Gravity.TOP))
         buildPlayerAd()
@@ -326,6 +352,20 @@ class MainActivity : Activity() {
         setContentView(root)
         player.detachViews()
         player.attachViews(videoLayout,null,false,false)
+        player.setEventListener { event ->
+            runOnUiThread {
+                when(event.type) {
+                    MediaPlayer.Event.Playing -> playerLoadingOverlay?.visibility=View.GONE
+                    MediaPlayer.Event.Buffering -> playerLoadingOverlay?.visibility=if(event.buffering<100f) View.VISIBLE else View.GONE
+                    MediaPlayer.Event.EncounteredError -> {
+                        playerLoadingOverlay?.visibility=View.VISIBLE
+                        (playerLoadingOverlay as? ViewGroup)?.let { group ->
+                            (group.getChildAt(1) as? TextView)?.text=if(appLanguage=="ar") "انقطع البث — جارٍ انتظار إعادة الاتصال" else "STREAM INTERRUPTED — RECONNECTING"
+                        }
+                    }
+                }
+            }
+        }
         startProgressUpdates()
         schedulePlayerAd()
     }
@@ -408,7 +448,7 @@ class MainActivity : Activity() {
 
     private fun closePlayer() {
         if(::player.isInitialized) { player.stop(); player.detachViews() }
-        playerScreen=false; isFullscreen=false; playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }; playerProgressRunnable=null; playerVideoFrame=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
+        playerScreen=false; isFullscreen=false; playerProgressRunnable?.let { playerUiHandler.removeCallbacks(it) }; playerProgressRunnable=null; playerLoadingOverlay=null; playerVideoFrame=null; playerHeader=null; playerInfo=null; playerControls=null; playerOptions=null; stopPlayerAdTimers(); playerAdWeb?.destroy(); playerAdWeb=null; playerAdContainer=null; window.decorView.systemUiVisibility=0
         requestedOrientation=android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         setContentView(mainRoot); refreshList()
     }
@@ -518,6 +558,7 @@ class MainActivity : Activity() {
                 val conn=URL(playlistUrl).openConnection() as HttpURLConnection
                 conn.connectTimeout=15000; conn.readTimeout=25000; conn.setRequestProperty("User-Agent","EGYSHOW-IPTV/1.0")
                 val text=conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }; conn.disconnect()
+                openFileOutput("iptv_playlist_cache.m3u", MODE_PRIVATE).use { it.write(text.toByteArray(Charsets.UTF_8)) }
                 val parsed=parseM3u(text)
                 runOnUiThread {
                     channels.clear(); channels.addAll(parsed)
@@ -530,7 +571,21 @@ class MainActivity : Activity() {
                     status.text="تم تحميل ${channels.size} قناة"
                     refreshList()
                 }
-            } catch(e:Exception) { runOnUiThread { status.text=tr("load_error")+": ${e.message}" } }
+            } catch(e:Exception) {
+                val cached=try { openFileInput("iptv_playlist_cache.m3u").bufferedReader(Charsets.UTF_8).use { it.readText() } } catch(_:Exception) { "" }
+                val parsed=if(cached.isNotBlank()) parseM3u(cached) else emptyList()
+                runOnUiThread {
+                    if(parsed.isNotEmpty()) {
+                        channels.clear(); channels.addAll(parsed)
+                        val cats=listOf("sports","entertainment","news","kids").filter { cat -> channels.any { categoryFor(it.group)==cat } }.map { categoryLabel(it) }
+                        val groups=channels.map { it.group.ifBlank { tr("other") } }.distinct().sorted()
+                        filter.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf(tr("all"),"★ "+tr("favorites"))+cats+groups)
+                        selectedGroup=tr("all")
+                        status.text=if(appLanguage=="ar") "القائمة المحفوظة — ${channels.size} قناة" else "Saved playlist — ${channels.size} channels"
+                        refreshList()
+                    } else status.text=tr("load_error")+": ${e.message}"
+                }
+            }
         }.start()
     }
 
@@ -664,8 +719,15 @@ class MainActivity : Activity() {
         try {
             if(!playerScreen) showPlayerScreen(c)
             player.stop()
-            val media=Media(libVlc,android.net.Uri.parse(c.url))
-            media.setHWDecoderEnabled(true,false)
+            playerLoadingOverlay?.visibility=View.VISIBLE
+            val media=Media(libVlc,android.net.Uri.parse(c.url)).apply {
+                setHWDecoderEnabled(true,false)
+                addOption(":network-caching=4500")
+                addOption(":live-caching=4500")
+                addOption(":http-reconnect")
+                addOption(":clock-jitter=0")
+                addOption(":clock-synchro=0")
+            }
             player.media=media
             media.release()
             player.play()

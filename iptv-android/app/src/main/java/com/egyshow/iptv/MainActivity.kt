@@ -51,7 +51,7 @@ class MainActivity : Activity() {
     private var adScheduleRunnable: Runnable? = null
     private fun tr(key:String):String {
         val words=mapOf(
-            "en" to listOf("Explore channels","Search channels or categories…","No matching channels","Live TV","Close","Discover live television from around the world","HOME","FAVORITES","SETTINGS","All channels","Other","LIVE NOW","CHANNELS","STOP","PORTRAIT","LANDSCAPE","FULL SCREEN","M3U playlist URL","In-player ad frequency",tr("five"),tr("ten"),"Save","Cancel","Added to favorites","Removed from favorites","Loading channels…","Unable to load playlist"),
+            "en" to listOf("Explore channels","Search channels or categories…","No matching channels","Live TV","Close","Discover live television from around the world","HOME","FAVORITES","SETTINGS","All channels","Other","LIVE NOW","CHANNELS","STOP","PORTRAIT","LANDSCAPE","FULL SCREEN","M3U playlist URL","In-player ad frequency","Every 5 minutes","Every 10 minutes","Save","Cancel","Added to favorites","Removed from favorites","Loading channels…","Unable to load playlist"),
             "ar" to listOf("استكشف القنوات","ابحث عن قناة أو قسم…","لا توجد نتائج مطابقة","البث المباشر","إغلاق","اكتشف قنوات تلفزيونية مباشرة من حول العالم","الرئيسية","المفضلة","الإعدادات","كل القنوات","أخرى","يبث الآن","القنوات","إيقاف","طولي","عرضي","ملء الشاشة","رابط قائمة M3U","تكرار إعلان المشغّل","كل 5 دقائق","كل 10 دقائق","حفظ","إلغاء","أُضيفت إلى المفضلة","أُزيلت من المفضلة","جارٍ تحميل القنوات…","تعذر تحميل القائمة"),
             "fr" to listOf("Explorer les chaînes","Rechercher des chaînes ou catégories…","Aucune chaîne correspondante","TV en direct","Fermer","Découvrez des chaînes du monde entier","ACCUEIL","FAVORIS","PARAMÈTRES","Toutes les chaînes","Autres","EN DIRECT","CHAÎNES","ARRÊTER","PORTRAIT","PAYSAGE","PLEIN ÉCRAN","URL de la liste M3U","Fréquence des publicités","Toutes les 5 minutes","Toutes les 10 minutes","Enregistrer","Annuler","Ajouté aux favoris","Retiré des favoris","Chargement des chaînes…","Impossible de charger la liste"),
             "pt" to listOf("Explorar canais","Pesquisar canais ou categorias…","Nenhum canal correspondente","TV ao vivo","Fechar","Descubra canais ao vivo do mundo todo","INÍCIO","FAVORITOS","CONFIGURAÇÕES","Todos os canais","Outros","AO VIVO","CANAIS","PARAR","RETRATO","PAISAGEM","TELA CHEIA","URL da lista M3U","Frequência dos anúncios","A cada 5 minutos","A cada 10 minutos","Salvar","Cancelar","Adicionado aos favoritos","Removido dos favoritos","Carregando canais…","Não foi possível carregar a lista"),
@@ -148,7 +148,7 @@ class MainActivity : Activity() {
             setPadding(0,dp(2),0,dp(3))
         })
         root.addView(TextView(this).apply {
-            text="Discover channels from around the world"
+            text=tr("discover")
             textSize=12f
             setTextColor(Color.rgb(139,153,174))
             setPadding(0,0,0,dp(12))
@@ -183,7 +183,7 @@ class MainActivity : Activity() {
 
         status=TextView(this).apply {
             setTextColor(Color.rgb(153,169,191))
-            text="Loading channels…"
+            text=tr("loading")
             textSize=11f
             setPadding(dp(3),dp(4),dp(3),dp(7))
         }
@@ -207,7 +207,7 @@ class MainActivity : Activity() {
         }
         nav.addView(playerButton("⌂  "+tr("home"),true) { selectedGroup=tr("all"); if(::filter.isInitialized && filter.adapter!=null) filter.setSelection(0); refreshList() },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
         nav.addView(playerButton("★  "+tr("favorites"),false) {
-            val index=(0 until (filter.adapter?.count ?: 0)).firstOrNull { filter.adapter.getItem(it).toString()=="★ المفضلة" } ?: -1
+            val index=(0 until (filter.adapter?.count ?: 0)).firstOrNull { filter.adapter.getItem(it).toString()=="★ "+tr("favorites") } ?: -1
             if(index>=0) filter.setSelection(index)
         },LinearLayout.LayoutParams(0,dp(42),1f).apply { marginEnd=dp(6) })
         nav.addView(playerButton(tr("settings"),false) { editSource() },LinearLayout.LayoutParams(0,dp(42),1f))
@@ -324,7 +324,7 @@ class MainActivity : Activity() {
             orientation=LinearLayout.HORIZONTAL
         }
         controls.addView(playerButton("⏮",false) { playRelative(-1) },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
-        controls.addView(playerButton("■  "+tr("stop"),false) { player.stop(); Toast.makeText(this@MainActivity,"Playback stopped",Toast.LENGTH_SHORT).show() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
+        controls.addView(playerButton("■  "+tr("stop"),false) { player.stop(); Toast.makeText(this@MainActivity,tr("stop"),Toast.LENGTH_SHORT).show() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
         controls.addView(playerButton("▶  / Ⅱ",true) { if(player.isPlaying) player.pause() else player.play() },LinearLayout.LayoutParams(0,dp(48),1f).apply { marginEnd=dp(5) })
         controls.addView(playerButton("⏭",false) { playRelative(1) },LinearLayout.LayoutParams(0,dp(48),1f))
         playerControls=controls
@@ -388,7 +388,7 @@ class MainActivity : Activity() {
     }
     private fun chooseLanguage() {
         val index=languages.indexOf(appLanguage).coerceAtLeast(0)
-        AlertDialog.Builder(this).setTitle("Choose language / اختر اللغة")
+        AlertDialog.Builder(this).setTitle(if(appLanguage=="ar") "اختر اللغة" else "Choose language")
             .setSingleChoiceItems(languageNames.toTypedArray(),index) { dialog,which ->
                 appLanguage=languages[which]
                 getSharedPreferences("iptv",0).edit().putString("language",appLanguage).apply()
@@ -479,7 +479,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadPlaylist() {
-        status.text = "جارٍ تحميل قائمة القنوات…"
+        status.text = tr("loading")
         Thread {
             try {
                 val conn=URL(playlistUrl).openConnection() as HttpURLConnection
@@ -491,7 +491,7 @@ class MainActivity : Activity() {
                     val smartCategories=listOf("⚽ الرياضة","🎬 الأفلام والمسلسلات","📰 الأخبار","🧒 الأطفال")
                     val availableCategories=smartCategories.filter { category -> channels.any { categoryFor(it.group)==category } }
                     val rawGroups=channels.map { it.group.ifBlank { tr("other") } }.distinct().sorted()
-                    val groups=listOf(tr("all"),"★ المفضلة") + availableCategories + rawGroups
+                    val groups=listOf(tr("all"),"★ "+tr("favorites")) + availableCategories + rawGroups
                     filter.adapter=ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, groups)
                     selectedGroup=tr("all")
                     status.text="تم تحميل ${channels.size} قناة"
@@ -535,7 +535,7 @@ class MainActivity : Activity() {
         shown.addAll(channels.filter { ch ->
             val matchesQuery=ch.name.contains(q,true) || ch.group.contains(q,true)
             val matchesGroup=when(selected) {
-                "★ المفضلة" -> favorites.contains(ch.url)
+                "★ "+tr("favorites") -> favorites.contains(ch.url)
                 tr("all") -> true
                 "⚽ الرياضة","🎬 الأفلام والمسلسلات","📰 الأخبار","🧒 الأطفال" -> categoryFor(ch.group)==selected
                 else -> ch.group.ifBlank { tr("other") }==selected
@@ -576,7 +576,7 @@ class MainActivity : Activity() {
                     setPadding(0,dp(8),0,dp(3))
                 })
                 card.addView(TextView(this@MainActivity).apply {
-                    text=if(c.group.isBlank()) "قناة مباشرة" else c.group; textSize=10f
+                    text=if(c.group.isBlank()) tr("live") else c.group; textSize=10f
                     setTextColor(Color.LTGRAY); gravity=Gravity.CENTER; maxLines=1
                 })
                 return card
@@ -625,7 +625,7 @@ class MainActivity : Activity() {
     private fun editSource() {
         val input=EditText(this).apply { setText(playlistUrl); setSingleLine(true) }
         val interval=Spinner(this)
-        interval.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf(tr("five"),tr("ten")))
+        interval.adapter=ArrayAdapter(this,android.R.layout.simple_spinner_dropdown_item,listOf("Every 5 minutes","Every 10 minutes"))
         interval.setSelection(if(adIntervalMinutes==10) 1 else 0)
         val panel=LinearLayout(this).apply {
             orientation=LinearLayout.VERTICAL
@@ -635,8 +635,8 @@ class MainActivity : Activity() {
             addView(TextView(this@MainActivity).apply { text=tr("ad_frequency"); setPadding(0,dp(12),0,dp(4)) })
             addView(interval)
         }
-        AlertDialog.Builder(this).setTitle("EGYSHOW IPTV settings")
-            .setMessage("Choose the playlist source and how often the player ad appears.")
+        AlertDialog.Builder(this).setTitle(tr("settings"))
+            .setMessage(tr("playlist_url")+" • "+tr("ad_frequency"))
             .setView(panel)
             .setPositiveButton(tr("save")) { _,_ ->
                 playlistUrl=input.text.toString().trim()

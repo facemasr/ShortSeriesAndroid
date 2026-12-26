@@ -44,11 +44,9 @@ final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 class EgyPlayerLinkBridge {
   static final AppLinks _links = AppLinks();
   static StreamSubscription<Uri>? _subscription;
-  static bool _started = false;
 
   static Future<void> start() async {
-    if (_started) return;
-    _started = true;
+    if (_subscription != null) return;
     _subscription = _links.uriLinkStream.listen(
       _open,
       onError: (Object error) => debugPrint('EGY Player link error: $error'),

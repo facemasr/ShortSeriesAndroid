@@ -62,7 +62,7 @@ class MainActivity : Activity() {
         status = TextView(this).apply { setTextColor(Color.LTGRAY); text="تحميل القنوات…"; setPadding(8,5,8,5) }
         root.addView(status)
         val row = LinearLayout(this)
-        search = EditText(this).apply { hint="ابحث عن قناة / Search"; singleLine=true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); imeOptions=EditorInfo.IME_ACTION_SEARCH }
+        search = EditText(this).apply { hint="ابحث عن قناة / Search"; setSingleLine(true); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); imeOptions=EditorInfo.IME_ACTION_SEARCH }
         row.addView(search, LinearLayout.LayoutParams(0,56,1f))
         filter = Spinner(this)
         row.addView(filter, LinearLayout.LayoutParams(190,56))

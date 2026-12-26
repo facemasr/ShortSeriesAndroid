@@ -1,0 +1,159 @@
+package com.egyshow.iptv
+
+import android.app.*
+import android.os.*
+import android.content.*
+import android.graphics.Color
+import android.view.*
+import android.view.inputmethod.EditorInfo
+import android.widget.*
+import org.videolan.libvlc.LibVLC
+import org.videolan.libvlc.Media
+import org.videolan.libvlc.MediaPlayer
+import org.videolan.libvlc.util.VLCVideoLayout
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Locale
+
+data class Channel(val name:String, val url:String, val group:String="", val logo:String="")
+
+class MainActivity : Activity() {
+    private val defaultPlaylist = "https://egyshow.com/iptv/index.m3u"
+    private val channels = mutableListOf<Channel>()
+    private val shown = mutableListOf<Channel>()
+    private val favorites = mutableSetOf<String>()
+    private lateinit var list: ListView
+    private lateinit var status: TextView
+    private lateinit var search: EditText
+    private lateinit var filter: Spinner
+    private lateinit var videoLayout: VLCVideoLayout
+    private lateinit var player: MediaPlayer
+    private lateinit var libVlc: LibVLC
+    private var current = -1
+    private var playlistUrl = ""
+    private var english = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val prefs = getSharedPreferences("iptv", MODE_PRIVATE)
+        playlistUrl = prefs.getString("playlist", defaultPlaylist) ?: defaultPlaylist
+        favorites.addAll(prefs.getStringSet("favorites", emptySet()) ?: emptySet())
+        libVlc = LibVLC(this, arrayListOf("--network-caching=1500", "--no-video-title-show"))
+        player = MediaPlayer(libVlc)
+        buildUi()
+        loadPlaylist()
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(12,16,24)); setPadding(12,8,12,8) }
+        val header = LinearLayout(this).apply { gravity=Gravity.CENTER_VERTICAL }
+        header.addView(TextView(this).apply { text="EGYSHOW IPTV"; textSize=23f; setTextColor(Color.WHITE); setPadding(8,4,18,4) }, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(button("العربية / EN") { english=!english; refreshList() })
+        header.addView(button("⚙") { editSource() })
+        root.addView(header)
+        videoLayout = VLCVideoLayout(this)
+        root.addView(videoLayout, LinearLayout.LayoutParams(-1,0, 1.25f))
+        val controls = LinearLayout(this).apply { gravity=Gravity.CENTER }
+        controls.addView(button("◀ السابق") { playRelative(-1) })
+        controls.addView(button("إيقاف") { player.stop() })
+        controls.addView(button("التالي ▶") { playRelative(1) })
+        root.addView(controls)
+        status = TextView(this).apply { setTextColor(Color.LTGRAY); text="تحميل القنوات…"; setPadding(8,5,8,5) }
+        root.addView(status)
+        val row = LinearLayout(this)
+        search = EditText(this).apply { hint="ابحث عن قناة / Search"; singleLine=true; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); imeOptions=EditorInfo.IME_ACTION_SEARCH }
+        row.addView(search, LinearLayout.LayoutParams(0,56,1f))
+        filter = Spinner(this)
+        row.addView(filter, LinearLayout.LayoutParams(190,56))
+        root.addView(row)
+        list = ListView(this).apply { dividerHeight=1; setBackgroundColor(Color.rgb(20,26,36)) }
+        root.addView(list, LinearLayout.LayoutParams(-1,0,1f))
+        setContentView(root)
+        search.addTextChangedListener(SimpleWatcher { refreshList() })
+        filter.onItemSelectedListener = object: android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos:Int, id:Long) { refreshList() }
+        }
+        list.setOnItemClickListener { _,_,position,_ -> val c=shown[position]; current=channels.indexOf(c); play(c) }
+        list.setOnItemLongClickListener { _,_,position,_ -> val c=shown[position]; if(!favorites.add(c.url)) favorites.remove(c.url); getSharedPreferences("iptv",0).edit().putStringSet("favorites",favorites).apply(); refreshList(); true }
+    }
+
+    private fun button(label:String, action:()->Unit) = Button(this).apply { text=label; textSize=12f; setOnClickListener { action() } }
+
+    private fun loadPlaylist() {
+        status.text = "جارٍ تحميل قائمة القنوات…"
+        Thread {
+            try {
+                val conn=URL(playlistUrl).openConnection() as HttpURLConnection
+                conn.connectTimeout=15000; conn.readTimeout=25000; conn.setRequestProperty("User-Agent","EGYSHOW-IPTV/1.0")
+                val text=conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }; conn.disconnect()
+                val parsed=parseM3u(text)
+                runOnUiThread {
+                    channels.clear(); channels.addAll(parsed)
+                    val groups= listOf("الكل / All","★ المفضلة") + channels.map { it.group.ifBlank { "Other" } }.distinct().sorted()
+                    filter.adapter=ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, groups)
+                    status.text="تم تحميل ${channels.size} قناة"
+                    refreshList()
+                }
+            } catch(e:Exception) { runOnUiThread { status.text="تعذر تحميل القائمة: ${e.message}" } }
+        }.start()
+    }
+
+    private fun parseM3u(data:String):List<Channel> {
+        val out= mutableListOf<Channel>(); var name=""; var group=""; var logo=""
+        data.lineSequence().forEach { raw ->
+            val line=raw.trim()
+            if(line.startsWith("#EXTINF",true)) {
+                name=line.substringAfterLast(",","قناة").trim()
+                group=Regex("""group-title="([^"]*)"""").find(line)?.groupValues?.get(1) ?: ""
+                logo=Regex("""tvg-logo="([^"]*)"""").find(line)?.groupValues?.get(1) ?: ""
+            } else if(line.isNotEmpty() && !line.startsWith("#") && (line.startsWith("http://") || line.startsWith("https://"))) {
+                out.add(Channel(name.ifBlank { line },line,group,logo)); name=""; group=""; logo=""
+            }
+        }
+        return out
+    }
+
+    private fun refreshList() {
+        if(!::list.isInitialized) return
+        val q=search.text.toString().lowercase(Locale.ROOT)
+        val selected=filter.selectedItem?.toString() ?: "الكل / All"
+        shown.clear()
+        shown.addAll(channels.filter { c ->
+            val matchesQuery=c.name.lowercase(Locale.ROOT).contains(q) || c.group.lowercase(Locale.ROOT).contains(q)
+            val matchesGroup= when(selected) { "★ المفضلة" -> favorites.contains(c.url); "الكل / All" -> true; else -> c.group.ifBlank { "Other" }==selected }
+            matchesQuery && matchesGroup
+        })
+        list.adapter=ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map { (if(favorites.contains(it.url)) "★ " else "") + it.name + if(it.group.isNotBlank()) "  •  ${it.group}" else "" }.also { })
+        status.text="${shown.size} / ${channels.size} قناة — ضغط مطوّل لإضافة/حذف المفضلة"
+    }
+
+    private fun play(c:Channel) {
+        try {
+            player.stop()
+            val media=Media(libVlc, android.net.Uri.parse(c.url))
+            media.setHWDecoderEnabled(true,false)
+            player.media=media; media.release()
+            player.attachViews(videoLayout,null,false,false)
+            player.play()
+            status.text="يعمل الآن: ${c.name}"
+        } catch(e:Exception) { status.text="خطأ في التشغيل: ${e.message}" }
+    }
+    private fun playRelative(step:Int) { if(channels.isEmpty()) return; current=(current+step+channels.size)%channels.size; play(channels[current]) }
+
+    private fun editSource() {
+        val input=EditText(this).apply { setText(playlistUrl); setSingleLine(true) }
+        AlertDialog.Builder(this).setTitle("مصدر قائمة M3U").setMessage("يمكنك تغيير الرابط لاحقاً دون تحديث التطبيق").setView(input)
+            .setPositiveButton("حفظ وتحميل") { _,_ -> playlistUrl=input.text.toString().trim(); getSharedPreferences("iptv",0).edit().putString("playlist",playlistUrl).apply(); loadPlaylist() }
+            .setNegativeButton("إلغاء",null).show()
+    }
+
+    override fun onDestroy() { if(::player.isInitialized) { player.stop(); player.detachViews(); player.release() }; if(::libVlc.isInitialized) libVlc.release(); super.onDestroy() }
+}
+
+class SimpleWatcher(val changed:()->Unit) : android.text.TextWatcher {
+    override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+    override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { changed() }
+    override fun afterTextChanged(s:android.text.Editable?) {}
+}
